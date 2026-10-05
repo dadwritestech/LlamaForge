@@ -48,6 +48,14 @@ def _on(v):
     return v is not None and str(v).strip().lower() not in ("0", "false", "off", "no", "disabled")
 
 
+def _mmproj_off(settings):
+    """--mmproj-auto, --no-mmproj and --no-mmproj-auto are one llama.cpp option;
+    the Models editor saves the first spelling, a hand-written ini the others."""
+    auto = settings.get("mmproj-auto")
+    return (_on(settings.get("no-mmproj")) or _on(settings.get("no-mmproj-auto"))
+            or (auto is not None and not _on(auto)))
+
+
 def _size(path):
     try:
         return gguf.total_size(path) if path else 0
@@ -171,7 +179,7 @@ class SlotManager:
         return footprint.predict(
             settings, gguf.layout(path) if path else None,
             extra_gpu_bytes=_size(draft), size_bytes=_size(path) or None,
-            mmproj_bytes=0 if (not mmproj or _on(settings.get("no-mmproj"))) else _size(mmproj))
+            mmproj_bytes=0 if (not mmproj or _mmproj_off(settings)) else _size(mmproj))
 
     # ---------- config.json slots state ----------
     def _slots(self, c=None):

@@ -90,9 +90,36 @@ function gpuTiles(g) {
 }
 
 /* ---------- knob fields ---------- */
+// llama.cpp's reading of a flag's value (is_falsey; slotproc._FALSEY): these
+// switch it off, anything else on.
+const FALSEY = new Set(["0", "false", "off", "no"]);
+// A negative spelling of a bool knob, whose value means the opposite of the
+// knob's: no-mmproj = true is mmproj-auto = false.
+function negates(knob, alias) {
+  return knob.type === "bool" && alias.startsWith("no-") && !knob.key.startsWith("no-");
+}
 function curVal(m, knob) {
-  for (const a of knob.aliases) if (m.settings[a] != null) return m.settings[a];
+  for (const a of knob.aliases) {
+    const v = m.settings[a];
+    if (v == null || v === "") continue;          // blank is unset, as a save treats it
+    if (knob.type !== "bool") return v;
+    // as true/false: the select has no option for 0/on/no, so the field would
+    // read as inherit and the next save would delete the line
+    return String(!FALSEY.has(String(v).trim().toLowerCase()) !== negates(knob, a));
+  }
   return "";
+}
+// The editor's knobs as a /api/save body. Each knob is written under its own
+// key, so the negative spellings curVal() may have read go: kept, no-mmproj =
+// true would sit beside mmproj-auto = true. Knob values go last, so a spelling
+// that is also some knob's key keeps that knob's value.
+function knobSettings(row) {
+  const settings = {};
+  for (const g of S.SCHEMA.groups)
+    for (const k of g.knobs)
+      for (const a of k.aliases) if (negates(k, a)) settings[a] = "";
+  $$("[data-k]", row).forEach(el => settings[el.dataset.k] = el.value.trim());
+  return settings;
 }
 function knobField(m, k) {
   const v = curVal(m, k), isSet = v !== "";
@@ -1214,7 +1241,7 @@ export function initModels() {
     btn.disabled = true;
     try {
       if (act === "save") {
-        const settings = {}; $$("[data-k]", row).forEach(el => settings[el.dataset.k] = el.value.trim());
+        const settings = knobSettings(row);
         msg.className = "msg work"; msg.textContent = "writing models.ini...";
         const r = await api("/api/save", {model: id, settings});
         if (r.ok) {

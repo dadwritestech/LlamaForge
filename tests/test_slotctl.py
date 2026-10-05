@@ -559,5 +559,36 @@ class ProcSlots(ProcBase):
         self.assertNotIn("--device", self.procs.started[0][1])
 
 
+class PredictMmproj(unittest.TestCase):
+    """The projector is left out of the footprint however the section switches
+    it off: --mmproj-auto, --no-mmproj and --no-mmproj-auto are one llama.cpp
+    option, and the Models editor saves the first spelling."""
+
+    def setUp(self):
+        self.mgr = slotctl.SlotManager(Deps(None, None),
+                                       os.path.join(tempfile.mkdtemp(), "fp.json"))
+        self.kw = {}
+        for p in (mock.patch.object(slotctl.footprint, "predict",
+                                    side_effect=lambda s, layout, **kw: self.kw.update(kw)),
+                  mock.patch.object(slotctl, "_size",
+                                    side_effect=lambda p: 700 * slotctl.MIB if p else 0)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def projector_mib(self, keys):
+        self.mgr.predict("m", dict(keys, mmproj="/m/proj.gguf"))
+        return self.kw["mmproj_bytes"] // slotctl.MIB
+
+    def test_counted_unless_switched_off(self):
+        for keys in ({}, {"mmproj-auto": "true"}, {"no-mmproj": "false"},
+                     {"no-mmproj-auto": "off"}):
+            self.assertEqual(self.projector_mib(keys), 700, keys)
+
+    def test_every_spelling_switches_it_off(self):
+        for keys in ({"no-mmproj": "true"}, {"no-mmproj-auto": "1"},
+                     {"mmproj-auto": "false"}, {"mmproj-auto": "0"}):
+            self.assertEqual(self.projector_mib(keys), 0, keys)
+
+
 if __name__ == "__main__":
     unittest.main()
