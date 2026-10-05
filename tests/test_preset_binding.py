@@ -191,5 +191,72 @@ class BindMaterializeRouteTest(_ConfigTempCase):
         self.assertNotIn("top-k", section)
 
 
+def _knob(key, aliases, type_="bool"):
+    return {"key": key, "aliases": aliases, "type": type_}
+
+
+_SCHEMA = {"groups": [{"name": "general", "knobs": [
+    _knob("mmproj-auto", ["mmproj-auto", "no-mmproj", "no-mmproj-auto"]),
+    _knob("ui", ["ui", "webui", "no-ui", "no-webui"]),
+    _knob("embedding", ["embedding", "embeddings"]),
+    _knob("gpu-layers", ["gpu-layers", "n-gpu-layers"], "int"),
+]}]}
+
+
+class PresetContrarySpellingTest(_ConfigTempCase):
+    """A preset's bool knob never lands beside the section's other-polarity
+    spelling of the same switch: llama.cpp reads no-X = v as X = !v."""
+
+    def setUp(self):
+        super().setUp()
+        self.ini = os.path.join(self.tmp, "models.ini")
+        cfg = config.load(); cfg["models_ini"] = self.ini; config.save(cfg)
+        config.set_keys("m", {"model": "/m/m.gguf", "no-mmproj": "true", "no-mmproj-auto": "1",
+                              "webui": "false", "embeddings": "true", "n-gpu-layers": "99"})
+        for p in (mock.patch.object(routes, "router", return_value=(200, {"data": []})),
+                  mock.patch.object(routes, "schema", return_value=_SCHEMA)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _post(self, fn, **body):
+        req = mock.Mock(); req.body = body
+        return fn(req)
+
+    def test_apply_replaces_the_negative_spelling(self):
+        config.save_preset("vision", {"mmproj-auto": "true", "embedding": "true", "gpu-layers": "40"})
+        _, out = self._post(routes.post_presets_apply, model="m", name="vision")
+        section = config.read_sections()["m"]
+        self.assertEqual(section["mmproj-auto"], "true")
+        self.assertNotIn("no-mmproj", section)
+        self.assertNotIn("no-mmproj-auto", section)
+        # same-polarity synonyms are other code's spellings, not contradictions
+        self.assertEqual(section["embeddings"], "true")
+        self.assertEqual(section["n-gpu-layers"], "99")
+        self.assertEqual(sorted(out["applied"]), ["embedding", "gpu-layers", "mmproj-auto"])
+
+    def test_apply_of_a_negative_spelling_replaces_the_positive_ones(self):
+        config.save_preset("headless", {"no-webui": "true"})
+        self._post(routes.post_presets_apply, model="m", name="headless")
+        section = config.read_sections()["m"]
+        self.assertEqual(section["no-webui"], "true")
+        self.assertNotIn("webui", section)
+
+    def test_apply_without_a_schema_writes_as_before(self):
+        routes.schema.return_value = {"error": "server_bin is not set", "groups": []}
+        config.save_preset("vision", {"mmproj-auto": "true"})
+        self._post(routes.post_presets_apply, model="m", name="vision")
+        section = config.read_sections()["m"]
+        self.assertEqual(section["mmproj-auto"], "true")
+        self.assertEqual(section["no-mmproj"], "true")
+
+    def test_bind_leaves_a_user_negative_spelling_alone(self):
+        config.save_preset("vision", {"mmproj-auto": "true", "temp": "0.2"})
+        self._post(routes.post_presets_bind, model="m", name="vision")
+        section = config.read_sections()["m"]
+        self.assertNotIn("mmproj-auto", section)
+        self.assertEqual(section["no-mmproj"], "true")
+        self.assertEqual(section["temp"], "0.2")
+
+
 if __name__ == "__main__":
     unittest.main()

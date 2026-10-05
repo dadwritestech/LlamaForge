@@ -312,11 +312,12 @@ def _cached_schema(bin_path, cache_holder):
     return schema, key
 
 
-def schema():
-    """Knob schema for the active engine, cached per (server_bin, mtime)."""
+def schema(engine=None):
+    """Knob schema for `engine` (default: the active one), cached per
+    (server_bin, mtime)."""
     global _SCHEMA, _SCHEMA_KEY
     c = cfg()
-    if c.get("active_engine") == "ikllama":
+    if (engine or c.get("active_engine")) == "ikllama":
         return ik_schema()
     bin_ = c["server_bin"]
     _SCHEMA, _SCHEMA_KEY = _cached_schema(bin_, (_SCHEMA, _SCHEMA_KEY))
@@ -803,6 +804,32 @@ def _clean_settings(updates):
     return clean
 
 
+def _contrary_spellings(keys, engine=None):
+    """{key: spellings of the same llama.cpp switch with the other polarity}
+    for the bool knobs among `keys`. llama.cpp reads `no-X = v` as `X = !v`, so
+    writing `mmproj-auto` beside a section's `no-mmproj` (or `no-mmproj` beside
+    `mmproj-auto`) leaves a contradictory pair. Positive synonyms such as
+    embedding/embeddings are the same polarity and are not included. Empty when
+    the schema can't be read: callers then write as before."""
+    keys = set(keys)
+    if not keys:
+        return {}
+    try:
+        sch = schema(engine)
+    except Exception:
+        return {}
+    out = {}
+    for g in (sch or {}).get("groups") or []:
+        for k in g.get("knobs") or []:
+            if k.get("type") != "bool" or k["key"].startswith("no-"):
+                continue
+            aliases = k.get("aliases") or [k["key"]]
+            for w in keys.intersection(aliases):
+                neg = w.startswith("no-")
+                out[w] = [a for a in aliases if a.startswith("no-") != neg]
+    return out
+
+
 def _persist_scanned_entries(entries):
     """Persist scanner fields and reconcile only LlamaForge-owned MTP keys."""
     existing = config.read_sections()
@@ -855,8 +882,12 @@ def _reconcile_preset_binding(mid, preset, engine=None):
         if new_value != old_value:
             updates[key] = new_value
 
+    # a section's no-mmproj is the user's value for mmproj-auto: leave it be
+    contrary = _contrary_spellings(k for k in desired if k not in previous and k not in current)
     for key, new_value in desired.items():
         if key in previous:
+            continue
+        if any(a in current for a in contrary.get(key, ())):
             continue
         if key not in current:
             updates[key] = new_value
@@ -2190,8 +2221,14 @@ def post_presets_apply(req):
         raise ApiError(400, f"unknown preset: {name}")
     # apply exactly like /api/save so a loaded model reloads with the knobs
     clean = _clean_settings(preset)
+    applied = list(clean)
+    # the preset's spelling replaces the section's other-polarity one, as a
+    # save from the editor does
+    for key, others in _contrary_spellings(k for k, v in clean.items() if v is not None).items():
+        for a in others:
+            clean.setdefault(a, None)
     running = _apply_knobs_and_reload(mid, clean)
-    return 200, {"ok": True, "applied": list(clean), "was_running": running}
+    return 200, {"ok": True, "applied": applied, "was_running": running}
 
 
 def post_profiles_save(req):
