@@ -56,6 +56,13 @@ def _mmproj_off(settings):
             or (auto is not None and not _on(auto)))
 
 
+def _draft(settings):
+    """--spec-draft-model, -md and --model-draft are one llama.cpp option; the
+    scanner saves the first spelling, older sections the others."""
+    return (settings.get("spec-draft-model") or settings.get("model-draft")
+            or settings.get("md"))
+
+
 def _size(path):
     try:
         return gguf.total_size(path) if path else 0
@@ -175,10 +182,9 @@ class SlotManager:
     def predict(self, mid, settings):
         path = settings.get("model") or ""
         mmproj = settings.get("mmproj")
-        draft = settings.get("model-draft") or settings.get("md")
         return footprint.predict(
             settings, gguf.layout(path) if path else None,
-            extra_gpu_bytes=_size(draft), size_bytes=_size(path) or None,
+            extra_gpu_bytes=_size(_draft(settings)), size_bytes=_size(path) or None,
             mmproj_bytes=0 if (not mmproj or _mmproj_off(settings)) else _size(mmproj))
 
     # ---------- config.json slots state ----------

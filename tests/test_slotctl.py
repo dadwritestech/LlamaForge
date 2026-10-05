@@ -590,5 +590,36 @@ class PredictMmproj(unittest.TestCase):
             self.assertEqual(self.projector_mib(keys), 0, keys)
 
 
+class PredictDraft(unittest.TestCase):
+    """The draft model counts toward the footprint under every spelling
+    llama-server takes: --spec-draft-model, -md and --model-draft are one
+    option, and the scanner writes the first."""
+
+    def setUp(self):
+        self.mgr = slotctl.SlotManager(Deps(None, None),
+                                       os.path.join(tempfile.mkdtemp(), "fp.json"))
+        self.kw = {}
+        for p in (mock.patch.object(slotctl.footprint, "predict",
+                                    side_effect=lambda s, layout, **kw: self.kw.update(kw)),
+                  mock.patch.object(slotctl, "_size",
+                                    side_effect=lambda p: 900 * slotctl.MIB if p else 0)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def draft_mib(self, keys):
+        self.mgr.predict("m", keys)
+        return self.kw["extra_gpu_bytes"] // slotctl.MIB
+
+    def test_every_spelling_is_counted(self):
+        for key in ("spec-draft-model", "model-draft", "md"):
+            self.assertEqual(self.draft_mib({key: "/m/mtp-draft.gguf"}), 900, key)
+
+    def test_no_draft_file_adds_nothing(self):
+        # draft-mtp without a sidecar drafts from the main model's own NextN
+        # layers, which the main file's size already covers.
+        for keys in ({}, {"spec-type": "draft-mtp"}, {"spec-draft-model": ""}):
+            self.assertEqual(self.draft_mib(keys), 0, keys)
+
+
 if __name__ == "__main__":
     unittest.main()
