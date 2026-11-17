@@ -16,11 +16,15 @@ async function loadStatsModule() {
   const batchesSource = (await readFile(new URL("../web/js/batches.js", import.meta.url), "utf8"))
     .replace('"./core.js"', `"${coreUrl}"`);
   const batchesUrl = `data:text/javascript;base64,${Buffer.from(batchesSource).toString("base64")}`;
+  const savingsSource = (await readFile(new URL("../web/js/stats-savings.js", import.meta.url), "utf8"))
+    .replace('"./core.js"', `"${coreUrl}"`);
+  const savingsUrl = `data:text/javascript;base64,${Buffer.from(savingsSource).toString("base64")}`;
   const statsSource = (await readFile(new URL("../web/js/stats.js", import.meta.url), "utf8"))
     .replace('"./core.js"', `"${coreUrl}"`)
     .replace('"./stats-facts.js"', `"${factsUrl}"`)
     .replace('"./bays.js"', `"${baysUrl}"`)
-    .replace('"./batches.js"', `"${batchesUrl}"`);
+    .replace('"./batches.js"', `"${batchesUrl}"`)
+    .replace('"./stats-savings.js"', `"${savingsUrl}"`);
   return import(`data:text/javascript;base64,${Buffer.from(statsSource).toString("base64")}#${++moduleSerial}`);
 }
 

@@ -3,6 +3,7 @@ import { $, $$, esc, setHTML, api, toast, fmtNum, fmtDur, fmtAgo, meter, motionO
 import { createFactRotator, normalizeVram } from "./stats-facts.js";
 import { bayPlans, bayInputs, cargoHue } from "./bays.js";
 import { initBatches, refreshBatches, batchesCached } from "./batches.js";
+import { initSavings, loadSavings, savingsHtml, savingsEditing } from "./stats-savings.js";
 
 let statsSort = "tokens", statsRange = 14, statsRequest = 0;
 let gpuRequest = null, lastGpuPayload, hasGpuPayload = false;
@@ -41,6 +42,7 @@ export function initStats(openRig = () => {}) {
     if (e.target.closest("[data-rigshare]")) openRig();
   });
   initBatches(view);
+  initSavings(view);
   // a skin switch redraws from what we have, unless Stowage needs a fuller payload
   document.addEventListener("lf-skin", () => {
     if (!$("#stats-vram") || !hasGpuPayload) return;
@@ -154,6 +156,7 @@ function refreshStatsVram() {
 
 
 export async function loadStats(silent) {
+  if (silent && savingsEditing()) return;       // don't replace inputs mid-edit
   const request = ++statsRequest;
   const v = $("#view-stats");
   if (!silent) setHTML(v, `<div class="skel">LOADING STATS...</div>`);
@@ -180,6 +183,7 @@ export async function loadStats(silent) {
   setHTML(v, `
     <div class="stats-body${silent ? "" : " intro"}">
     ${renderTokenScale(t.generated, fact, detailsOpen)}
+    <div id="stats-savings">${savingsHtml()}</div>
     <div class="stats-vram" id="stats-vram" aria-label="GPU VRAM and system RAM usage">${hasGpuPayload ? vramView(lastGpuPayload) : `<div class="stats-vram-empty">VRAM TELEMETRY LOADING...</div>`}</div>
     <div class="gpus" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
       ${statCard("Tokens processed", fmtNum(t.tokens), [t.tokens, "num"])}
@@ -234,6 +238,7 @@ export async function loadStats(silent) {
     </div>
     ${batchesCached(batchPyOpen)}</div>`);
   refreshBatches();
+  loadSavings();
   if (!silent) countUp(v);
   if (restoreDetailsFocus) $(".token-scale-details summary", v)?.focus({preventScroll: true});
 }
