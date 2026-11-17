@@ -136,3 +136,95 @@ def estimate_model(model, days, undated=None, since=None):
         usd += cost_usd(model["history"][0], undated.get("prompt", 0), undated.get("generated", 0))
         approx = True
     return {"usd": usd, "approx": approx}
+
+
+# ------------------------------------------------------------- window + payload
+def window_since(window, today):
+    """Earliest ISO day included in `window` (None = everything)."""
+    n = {"today": 0, "7d": 6, "30d": 29}.get(window)
+    if n is None:
+        return None
+    return (today - timedelta(days=n)).isoformat()
+
+
+def settings_from_cfg(cfg):
+    return {"headline": cfg.get("price_headline") or "",
+            "baselines": dict(cfg.get("price_baselines") or {}),
+            "hidden": list(cfg.get("price_hidden") or [])}
+
+
+def _brief(m):
+    return {"id": m["id"], "vendor": m["vendor"], "label": m["label"], "tier": m["tier"]}
+
+
+def visible_models(models, settings):
+    """Models that get a chip: not hidden, and when a vendor has a valid pinned
+    model only that one. A pin naming an unknown model is ignored."""
+    hidden = set(settings.get("hidden") or [])
+    pins = settings.get("baselines") or {}
+    ids = {}
+    for m in models:
+        ids.setdefault(m["vendor"], set()).add(m["id"])
+    out = []
+    for m in models:
+        if m["vendor"] in hidden:
+            continue
+        pin = pins.get(m["vendor"])
+        if pin and pin != "auto" and pin in ids[m["vendor"]] and pin != m["id"]:
+            continue
+        out.append(m)
+    return out
+
+
+def pick_headline(models, pinned=""):
+    """The pinned model if it exists, else the cheapest flagship (cheapest of
+    all when there is none). Cheapest = input + output list price today, so
+    the headline claim stays conservative."""
+    by_id = {m["id"]: m for m in models}
+    if pinned in by_id:
+        return by_id[pinned]
+    pool = [m for m in models if m["tier"] == "flagship"] or list(models)
+    if not pool:
+        return None
+    return min(pool, key=lambda m: m["history"][-1]["in_per_m"] + m["history"][-1]["out_per_m"])
+
+
+def window_tokens(ledger, since):
+    if since is None:
+        return {"prompt": ledger["totals"]["prompt"], "generated": ledger["totals"]["generated"]}
+    p = g = 0
+    for d in ledger["days"]:
+        if d["date"] >= since:
+            p += d.get("prompt", 0)
+            g += d.get("generated", 0)
+    return {"prompt": p, "generated": g}
+
+
+def build_payload(table, source, cfg, ledger, window="all", today=None, now=None, gpu_names=()):
+    """The /api/prices body. `ledger` is stats.TRACKER.ledger()."""
+    today = today or date.today()
+    now = time.time() if now is None else now
+    window = window if window in WINDOWS else "all"
+    since = window_since(window, today)
+    settings = settings_from_cfg(cfg)
+
+    def est(m):
+        return {**_brief(m), **estimate_model(m, ledger["days"], ledger["undated"], since)}
+
+    head = pick_headline(table["models"], settings["headline"])
+    return {
+        "window": window,
+        "updated": table["updated"],
+        "source": source,
+        "checked_at": cfg.get("price_checked_at") or 0,
+        "refresh_enabled": bool(cfg.get("price_refresh")),
+        "stale": now - float(cfg.get("price_checked_at") or 0) > STALE_SECS,
+        "totals": window_tokens(ledger, since),
+        "headline": est(head) if head else None,
+        "chips": [est(m) for m in visible_models(table["models"], settings)],
+        "models": [_brief(m) for m in table["models"]],
+        "plans": table.get("plans", []),
+        "settings": settings,
+        "payback_settings": cfg.get("payback") or {},
+        "gpu_names": list(gpu_names),
+    }

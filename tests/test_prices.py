@@ -124,5 +124,83 @@ class EstimateTest(unittest.TestCase):
         self.assertTrue(r["approx"])
 
 
+from datetime import date
+
+MINI = model(id="acme-mini", label="Acme Mini", tier="budget",
+             history=[{"from": "2026-01-01", "in_per_m": 1.0, "out_per_m": 5.0}])
+TABLE = doc(models=[model(), MINI])
+LEDGER = {"days": [{"date": "2026-11-16", "prompt": 1_000_000, "generated": 1_000_000},
+                   {"date": "2026-11-17", "prompt": 1_000_000, "generated": 1_000_000}],
+          "undated": {"prompt": 0, "generated": 0},
+          "totals": {"prompt": 2_000_000, "generated": 2_000_000},
+          "first_seen": 0}
+CFG = {"price_refresh": False, "price_checked_at": 0, "price_headline": "",
+       "price_baselines": {}, "price_hidden": []}
+TODAY = date(2026, 11, 17)
+
+
+def payload(window="all", **cfg):
+    return prices.build_payload(TABLE, "bundled", {**CFG, **cfg}, LEDGER, window, TODAY, 1000.0)
+
+
+class WindowTest(unittest.TestCase):
+    def test_since_dates(self):
+        self.assertEqual(prices.window_since("today", TODAY), "2026-11-17")
+        self.assertEqual(prices.window_since("7d", TODAY), "2026-11-11")
+        self.assertEqual(prices.window_since("30d", TODAY), "2026-10-19")
+        self.assertIsNone(prices.window_since("all", TODAY))
+        self.assertIsNone(prices.window_since("bogus", TODAY))
+
+
+class PayloadTest(unittest.TestCase):
+    def test_all_window_prices_every_day(self):
+        p = payload("all")
+        by = {c["id"]: c for c in p["chips"]}
+        self.assertAlmostEqual(by["acme-big"]["usd"], 120.0)
+        self.assertAlmostEqual(by["acme-mini"]["usd"], 12.0)
+        self.assertEqual(p["headline"]["id"], "acme-big")      # cheapest flagship
+        self.assertEqual(p["totals"], {"prompt": 2_000_000, "generated": 2_000_000})
+        self.assertEqual(p["window"], "all")
+
+    def test_today_window(self):
+        p = payload("today")
+        self.assertAlmostEqual(p["headline"]["usd"], 60.0)
+        self.assertEqual(p["totals"], {"prompt": 1_000_000, "generated": 1_000_000})
+
+    def test_unknown_window_falls_back_to_all(self):
+        self.assertEqual(payload("bogus")["window"], "all")
+
+    def test_hidden_vendor_drops_chips_but_not_the_headline(self):
+        p = payload(price_hidden=["acme"])
+        self.assertEqual(p["chips"], [])
+        self.assertEqual(p["headline"]["id"], "acme-big")
+
+    def test_baseline_pin_shows_one_model_per_vendor(self):
+        p = payload(price_baselines={"acme": "acme-mini"})
+        self.assertEqual([c["id"] for c in p["chips"]], ["acme-mini"])
+
+    def test_unknown_baseline_pin_is_ignored(self):
+        p = payload(price_baselines={"acme": "nope"})
+        self.assertEqual(len(p["chips"]), 2)
+
+    def test_pinned_headline_and_unknown_pin(self):
+        self.assertEqual(payload(price_headline="acme-mini")["headline"]["id"], "acme-mini")
+        self.assertEqual(payload(price_headline="nope")["headline"]["id"], "acme-big")
+
+    def test_metadata(self):
+        p = payload(price_refresh=True)
+        self.assertEqual((p["updated"], p["source"], p["refresh_enabled"]),
+                         ("2026-11-01", "bundled", True))
+        self.assertEqual(len(p["models"]), 2)
+        self.assertEqual(p["plans"][0]["id"], "acme-plus")
+        self.assertEqual(p["settings"], {"headline": "", "baselines": {}, "hidden": []})
+        self.assertEqual(p["gpu_names"], [])
+
+    def test_gpu_names_pass_through(self):
+        p = prices.build_payload(TABLE, "bundled", CFG, LEDGER, "all", TODAY, 1000.0,
+                                 gpu_names=["RTX 5080"])
+        self.assertEqual(p["gpu_names"], ["RTX 5080"])
+
+
 if __name__ == "__main__":
     unittest.main()
