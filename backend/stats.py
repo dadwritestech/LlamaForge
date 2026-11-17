@@ -49,6 +49,7 @@ def power_draw_w():
     return total
 
 
+ENERGY_MAX_GAP = 60   # longest interval one energy sample may stand for, secs
 POLL_SECS  = 5       # how often we scrape the router
 FLUSH_SECS = 15      # min interval between stats.json writes
 DAILY_RETAIN = 1100  # per-day buckets kept (~3 years): the cloud-cost panel prices each day
@@ -87,6 +88,7 @@ class StatsTracker:
         self._vprev_model = None
         self._idle = {}            # model -> was generation idle last poll (run count)
         self._dirty = False
+        self._last_energy_t = None   # monotonic time of the previous energy sample
         self._last_flush = 0.0
         self.live = {"prompt_per_sec": 0.0, "gen_per_sec": 0.0,
                      "requests_processing": 0, "loaded_model": None,
@@ -191,14 +193,18 @@ class StatsTracker:
             self.data["daily"].pop(d, None)
         self._dirty = True
 
-    def _record_energy(self, watts):
-        """Watt-hours drawn over one poll interval, into today's bucket. Caller
+    def _record_energy(self, watts, now=None):
+        """Watt-hours drawn since the previous sample (measured, capped at
+        ENERGY_MAX_GAP; POLL_SECS for the first), into today's bucket. Caller
         holds the lock."""
+        now = time.monotonic() if now is None else now
+        prev, self._last_energy_t = self._last_energy_t, now
+        secs = POLL_SECS if prev is None else min(ENERGY_MAX_GAP, max(0.0, now - prev))
         if watts <= 0:
             return
         day = self.data["daily"].setdefault(date.today().isoformat(),
                                             {"prompt": 0, "generated": 0})
-        day["wh"] = round(day.get("wh", 0.0) + watts * POLL_SECS / 3600.0, 4)
+        day["wh"] = round(day.get("wh", 0.0) + watts * secs / 3600.0, 4)
         self._dirty = True
 
     # ---------- polling ----------

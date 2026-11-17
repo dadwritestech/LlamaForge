@@ -82,7 +82,17 @@ class EnergyTest(LedgerCase):
             self.tr._record_energy(300.0)
             self.tr._record_energy(300.0)
         wh = self.tr.data["daily"][date.today().isoformat()]["wh"]
-        self.assertAlmostEqual(wh, 2 * 300.0 * stats.POLL_SECS / 3600.0, places=3)
+        # first sample stands for POLL_SECS; the second, taken instantly, for ~0
+        self.assertAlmostEqual(wh, 300.0 * stats.POLL_SECS / 3600.0, places=3)
+
+    def test_energy_uses_the_measured_interval_capped(self):
+        with self.tr.lock:
+            self.tr._record_energy(360.0, now=100.0)     # first: POLL_SECS
+            self.tr._record_energy(360.0, now=120.0)     # 20 s later
+            self.tr._record_energy(360.0, now=5000.0)    # long gap: capped at 60 s
+        wh = self.tr.data["daily"][date.today().isoformat()]["wh"]
+        want = 360.0 * (stats.POLL_SECS + 20 + stats.ENERGY_MAX_GAP) / 3600.0
+        self.assertAlmostEqual(wh, want, places=3)
 
     def test_zero_watts_is_a_no_op(self):
         with self.tr.lock:
