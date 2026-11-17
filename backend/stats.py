@@ -38,7 +38,8 @@ def vllm_token_totals(metrics):
 
 POLL_SECS  = 5       # how often we scrape the router
 FLUSH_SECS = 15      # min interval between stats.json writes
-DAILY_KEEP = 30      # retain ~a month of daily buckets (UI toggles 14/30 days)
+DAILY_RETAIN = 1100  # per-day buckets kept (~3 years): the cloud-cost panel prices each day
+DAILY_SHOW   = 30    # buckets sent to the Stats tab (UI toggles 14/30 days)
 
 _METRIC_RE = re.compile(r"^([a-zA-Z_:][\w:]*)(\{[^}]*\})?\s+([0-9eE.+-]+)\s*$")
 
@@ -173,7 +174,7 @@ class StatsTracker:
                                             {"prompt": 0, "generated": 0})
         day["prompt"] += int(dp)
         day["generated"] += int(dg)
-        for d in sorted(self.data["daily"])[:-DAILY_KEEP]:
+        for d in sorted(self.data["daily"])[:-DAILY_RETAIN]:
             self.data["daily"].pop(d, None)
         self._dirty = True
 
@@ -307,6 +308,22 @@ class StatsTracker:
             self._dirty = True
             self._flush(force=True)
 
+    def ledger(self):
+        """Everything the cloud-cost panel prices: every retained day, the
+        all-time totals, and the "undated" remainder (tokens counted before the
+        per-day ledger existed, or trimmed past retention)."""
+        with self.lock:
+            models = self.data["models"].values()
+            tp = sum(m["prompt"] for m in models)
+            tg = sum(m["generated"] for m in models)
+            days = [{"date": d, **v} for d, v in sorted(self.data["daily"].items())]
+            dp = sum(d.get("prompt", 0) for d in days)
+            dg = sum(d.get("generated", 0) for d in days)
+            return {"days": days,
+                    "undated": {"prompt": max(0, tp - dp), "generated": max(0, tg - dg)},
+                    "totals": {"prompt": tp, "generated": tg},
+                    "first_seen": self.data.get("first_seen") or time.time()}
+
     def summary(self):
         with self.lock:
             models = self.data["models"]
@@ -331,7 +348,7 @@ class StatsTracker:
             tot_g = sum(m["generated"] for m in models.values())
             tot_secs = sum(m["loaded_secs"] for m in models.values())
             most = per_model[0]["id"] if per_model and per_model[0]["tokens"] > 0 else None
-            daily = [{"date": d, **v} for d, v in sorted(self.data["daily"].items())][-DAILY_KEEP:]
+            daily = [{"date": d, **v} for d, v in sorted(self.data["daily"].items())][-DAILY_SHOW:]
             return {
                 "totals": {
                     "prompt": tot_p, "generated": tot_g, "tokens": tot_p + tot_g,
