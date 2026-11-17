@@ -44,12 +44,37 @@ function svFoot(p) {
   </div>`;
 }
 
+const opt = (value, label, selected) =>
+  `<option value="${esc(value)}"${selected ? " selected" : ""}>${esc(label)}</option>`;
+
+function svSettings(p, ui) {
+  const s = p.settings;
+  const vendors = [...new Set(p.models.map(m => m.vendor))];
+  const headSel = `<select data-sv-headline aria-label="Headline price">${
+    opt("", "AUTO (CHEAPEST FLAGSHIP)", !s.headline)}${
+    p.models.map(m => opt(m.id, `${m.label} (${m.vendor})`, s.headline === m.id)).join("")}</select>`;
+  const rows = vendors.map(v => {
+    const pin = s.baselines[v] || "auto";
+    return `<div class="sv-vrow"><label><input type="checkbox" data-sv-vendor="${esc(v)}"${s.hidden.includes(v) ? "" : " checked"}> ${esc(v)}</label>
+      <select data-sv-baseline="${esc(v)}" aria-label="${esc(v)}: which price to show">${
+      opt("auto", "BOTH TIERS", pin === "auto")}${
+      p.models.filter(m => m.vendor === v).map(m => opt(m.id, m.label, pin === m.id)).join("")}</select></div>`;
+  }).join("");
+  return `<details class="sv-settings"${ui.open ? " open" : ""}>
+    <summary aria-label="Price settings">&#9881; SETTINGS</summary>
+    <div class="sv-set-body">
+      <label class="sv-set-row">HEADLINE ${headSel}</label>
+      ${rows}
+    </div></details>`;
+}
+
 export function renderSavings(p, ui = {}) {
   if (!p || p.error || !Array.isArray(p.chips) || !p.headline) return "";
   return `<div class="sv">
     ${svHead(p)}
     <div class="sv-chips">${svChips(p)}</div>
     ${svFoot(p)}
+    ${svSettings(p, ui)}
   </div>`;
 }
 
@@ -94,9 +119,24 @@ export function initSavings(view) {
       await loadSavings();
     }
   });
+  view.addEventListener("toggle", e => {
+    if (e.target.matches && e.target.matches("#stats-savings .sv-settings")) settingsOpen = e.target.open;
+  }, true);
   view.addEventListener("change", e => {
     const t = e.target;
     if (!t.closest || !t.closest("#stats-savings")) return;
+    const slot = $("#stats-savings");
     if (t.matches("[data-sv-auto]")) save({price_refresh: t.checked});
+    else if (t.matches("[data-sv-headline]")) save({price_headline: t.value});
+    else if (t.matches("[data-sv-vendor]")) {
+      const hidden = [...slot.querySelectorAll("[data-sv-vendor]")]
+        .filter(i => !i.checked).map(i => i.dataset.svVendor);
+      save({price_hidden: hidden});
+    } else if (t.matches("[data-sv-baseline]")) {
+      const baselines = {};
+      for (const s of slot.querySelectorAll("[data-sv-baseline]"))
+        if (s.value !== "auto") baselines[s.dataset.svBaseline] = s.value;
+      save({price_baselines: baselines});
+    }
   });
 }

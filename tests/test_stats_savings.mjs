@@ -73,3 +73,28 @@ test("an unusable payload renders nothing", async () => {
   assert.equal(renderSavings({error: "boom"}), "");
   assert.equal(renderSavings(payload({headline: null})), "");
 });
+
+test("settings drawer lists vendors, tiers and the current choices", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({
+    settings: {headline: "acme-mini", baselines: {acme: "acme-big"}, hidden: ["other"]},
+    models: [{id: "acme-big", vendor: "acme", label: "Acme Big", tier: "flagship"},
+             {id: "acme-mini", vendor: "acme", label: "Acme Mini", tier: "budget"},
+             {id: "o1", vendor: "other", label: "Other One", tier: "flagship"}],
+  }), {open: true});
+  assert.match(html, /<details class="sv-settings" open>/);
+  assert.match(html, /aria-label="Price settings"/);
+  assert.match(html, /<option value="acme-mini" selected>/);          // headline
+  assert.match(html, /data-sv-vendor="acme" checked/);
+  assert.ok(!/data-sv-vendor="other" checked/.test(html));            // hidden vendor
+  assert.match(html, /data-sv-baseline="acme"[\s\S]*?<option value="acme-big" selected>/);
+});
+
+test("settings drawer is closed by default and escapes vendor names", async () => {
+  const { renderSavings } = await loadSavings();
+  const evil = `"><script>1</script>`;
+  const html = renderSavings(payload({
+    models: [{id: "x", vendor: evil, label: "X", tier: "flagship"}]}));
+  assert.match(html, /<details class="sv-settings">/);
+  assert.ok(!html.includes("<script>"));
+});
