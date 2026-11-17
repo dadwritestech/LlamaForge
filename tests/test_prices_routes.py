@@ -40,6 +40,21 @@ class PricesRoutes(unittest.TestCase):
         self.assertAlmostEqual(out["headline"]["usd"], 60.0)
         self.assertEqual(out["source"], "bundled")
 
+    def test_history_prices_each_day_at_its_own_price(self):
+        doc = json.loads(json.dumps(DOC))
+        doc["models"][0]["history"] = [
+            {"from": "2026-01-01", "in_per_m": 10.0, "out_per_m": 50.0},
+            {"from": "2026-11-17", "in_per_m": 1.0, "out_per_m": 5.0}]
+        with open(prices.BUNDLED, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        led = {"days": [{"date": "2026-11-16", "prompt": 1_000_000, "generated": 1_000_000},
+                        {"date": "2026-11-17", "prompt": 1_000_000, "generated": 1_000_000}],
+               "undated": {"prompt": 0, "generated": 0},
+               "totals": {"prompt": 2_000_000, "generated": 2_000_000}, "first_seen": 0}
+        with mock.patch.object(self.routes.stats.TRACKER, "ledger", return_value=led):
+            _, out = self.routes.get_prices(self.routes.Req(qs={"window": "all"}))
+        self.assertAlmostEqual(out["headline"]["usd"], 60.0 + 6.0)    # old price, then the cut
+
     def test_get_prices_starts_a_refresh_only_when_due(self):
         with mock.patch.object(prices, "refresh_async") as ra:
             self.routes.get_prices(self.routes.Req())
