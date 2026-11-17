@@ -84,7 +84,39 @@ function svSettings(p, ui) {
     <div class="sv-set-body">
       <label class="sv-set-row">HEADLINE ${headSel}</label>
       ${rows}
-    </div></details>`;
+    </div>
+    ${svPaybackSettings(p)}
+    </details>`;
+}
+
+function svPayback(p) {
+  const m = p.payback;
+  if (!m) return "";
+  const pct = Math.max(0, Math.round(m.pct));
+  const bar = Math.min(100, pct);
+  const done = m.pct >= 100;
+  const status = done
+    ? `PAID OFF ${esc(m.paid_off_on || "")} · ${esc(fmtUsd(m.ahead))} AHEAD`
+    : `${pct}% PAID OFF${m.eta_days ? ` · BREAK-EVEN IN ~${esc(m.eta_days)} DAYS` : ""}`;
+  const basis = m.has_energy ? "AFTER ELECTRICITY" : "BEFORE ELECTRICITY";
+  return `<div class="sv-pay">
+    <div class="sv-pay-head"><span>${esc(m.gpus.join(" + "))} · ${esc(fmtUsd(m.paid))} PAID</span><span>${esc(fmtUsd(m.net))} EARNED BACK</span></div>
+    <div class="sv-pay-bar" role="progressbar" aria-label="GPU payback" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(pct)}" aria-valuetext="${esc(pct)}% paid off"><i style="width:${esc(bar)}%"></i></div>
+    <div class="sv-pay-foot">${status} · ${basis} · AT ${esc(p.headline.label)} PRICES${m.since ? ` · SINCE ${esc(m.since)}` : ""}</div>
+  </div>`;
+}
+
+function svPaybackSettings(p) {
+  const s = p.payback_settings || {};
+  const paid = s.paid || {};
+  const names = [...new Set([...(p.gpu_names || []), ...Object.keys(paid)])];
+  const rows = names.map(n => `<label class="sv-set-row">${esc(n)} $<input type="number" min="0" step="1" style="width:90px" data-sv-paid="${esc(n)}" aria-label="${esc(n)}: price you paid in dollars" placeholder="paid"${paid[n] ? ` value="${esc(paid[n])}"` : ""}></label>`).join("");
+  return `<div class="sv-set-body" style="margin-top:8px">
+    <div>GPU PAYBACK (OPTIONAL · STAYS ON THIS MACHINE)</div>
+    ${rows || `<div>No GPU detected.</div>`}
+    <label class="sv-set-row">BOUGHT ON <input type="date" data-sv-since aria-label="Purchase date"${s.since ? ` value="${esc(s.since)}"` : ""}></label>
+    <label class="sv-set-row">ELECTRICITY $/kWh <input type="number" min="0" step="0.01" style="width:80px" data-sv-kwh aria-label="Electricity price per kilowatt-hour"${s.kwh_usd ? ` value="${esc(s.kwh_usd)}"` : ""}></label>
+  </div>`;
 }
 
 export function renderSavings(p, ui = {}) {
@@ -93,6 +125,7 @@ export function renderSavings(p, ui = {}) {
     ${svHead(p)}
     <div class="sv-chips">${svChips(p)}</div>
     ${svFoot(p)}
+    ${svPayback(p)}
     ${svSettings(p, ui)}
   </div>`;
 }
@@ -156,6 +189,13 @@ export function initSavings(view) {
       for (const s of slot.querySelectorAll("[data-sv-baseline]"))
         if (s.value !== "auto") baselines[s.dataset.svBaseline] = s.value;
       save({price_baselines: baselines});
+    }
+    else if (t.matches("[data-sv-paid], [data-sv-since], [data-sv-kwh]")) {
+      const paid = {};
+      for (const i of slot.querySelectorAll("[data-sv-paid]"))
+        if (i.value !== "") paid[i.dataset.svPaid] = Number(i.value);
+      save({payback: {paid, since: slot.querySelector("[data-sv-since]")?.value || "",
+                      kwh_usd: Number(slot.querySelector("[data-sv-kwh]")?.value || 0)}});
     }
   });
 }

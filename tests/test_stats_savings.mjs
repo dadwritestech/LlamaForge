@@ -124,3 +124,46 @@ test("the footer shows the plan fact and escapes plan labels", async () => {
   const none = renderSavings(payload({plans: []}));
   assert.ok(!none.includes("sv-fact"));
 });
+
+const meter = (over = {}) => ({paid: 1430, saved: 872, energy: 0, net: 872, pct: 61, ahead: 0,
+  paid_off_on: null, eta_days: 41, gpus: ["RTX 5080"], since: "", has_energy: false, ...over});
+
+test("payback bar shows percent, progress and break-even", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({payback: meter()}));
+  assert.match(html, /role="progressbar"[^>]*aria-valuenow="61"/);
+  assert.match(html, /RTX 5080 · \$1,430 PAID/);
+  assert.match(html, /61% PAID OFF/);
+  assert.match(html, /width:61%/);
+  assert.match(html, /BREAK-EVEN IN ~41 DAYS/);
+  assert.match(html, /BEFORE ELECTRICITY/);
+});
+
+test("payback bar once paid off shows the date and what is ahead", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({payback: meter({pct: 140, ahead: 572, net: 2002,
+    paid_off_on: "2026-09-14", eta_days: null, has_energy: true})}));
+  assert.match(html, /PAID OFF 2026-09-14 · \$572\.00 AHEAD/);
+  assert.match(html, /width:100%/);                       // the bar caps at full
+  assert.match(html, /AFTER ELECTRICITY/);
+  assert.ok(!/BREAK-EVEN/.test(html));
+});
+
+test("no payback means no bar, but the settings still offer the inputs", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({gpu_names: ["RTX 5080", "RTX 5060 Ti"],
+    payback_settings: {paid: {"Old GPU": 200}, since: "2026-09-01", kwh_usd: 0.15}}));
+  assert.ok(!html.includes("sv-pay-bar"));
+  assert.match(html, /data-sv-paid="RTX 5080"/);
+  assert.match(html, /data-sv-paid="RTX 5060 Ti"/);
+  assert.match(html, /data-sv-paid="Old GPU"[^>]*value="200"/);       // a saved GPU stays editable
+  assert.match(html, /data-sv-since[^>]*value="2026-09-01"/);
+  assert.match(html, /data-sv-kwh[^>]*value="0\.15"/);
+});
+
+test("GPU names are escaped in the bar and the inputs", async () => {
+  const { renderSavings } = await loadSavings();
+  const evil = `"><img src=x onerror=1>`;
+  const html = renderSavings(payload({gpu_names: [evil], payback: meter({gpus: [evil]})}));
+  assert.ok(!html.includes("<img"));
+});
