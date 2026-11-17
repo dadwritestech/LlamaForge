@@ -92,11 +92,11 @@ function svSettings(p, ui) {
 function svPayback(p) {
   const m = p.payback;
   if (!m) return "";
-  const pct = Math.max(0, Math.round(m.pct));
-  const bar = Math.min(100, pct);
   const done = m.pct >= 100;
+  const pct = Math.max(0, done ? Math.round(m.pct) : Math.floor(m.pct));   // 99.6% must not read as paid off
+  const bar = Math.min(100, pct);
   const status = done
-    ? `PAID OFF ${esc(m.paid_off_on || "")} · ${esc(fmtUsd(m.ahead))} AHEAD`
+    ? `PAID OFF${m.paid_off_on ? " " + esc(m.paid_off_on) : ""} · ${esc(fmtUsd(m.ahead))} AHEAD`
     : `${pct}% PAID OFF${m.eta_days ? ` · BREAK-EVEN IN ~${esc(m.eta_days)} DAYS` : ""}`;
   const basis = m.has_energy ? "AFTER ELECTRICITY" : "BEFORE ELECTRICITY";
   return `<div class="sv-pay">

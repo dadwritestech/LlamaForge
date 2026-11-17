@@ -187,3 +187,17 @@ test("only typing fields in the savings panel block a refresh", async () => {
   assert.equal(await withActive(field("INPUT", "number", {closest: () => null}), savingsEditing), false);
   assert.equal(await withActive(null, savingsEditing), false);
 });
+
+test("99.6% never displays as 100%", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({payback: meter({pct: 99.6})}));
+  assert.match(html, /99% PAID OFF/);
+  assert.match(html, /aria-valuenow="99"/);
+});
+
+test("paid off without a known date shows no dangling separator", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({payback: meter({pct: 120, ahead: 5, paid_off_on: null, eta_days: null})}));
+  assert.match(html, /PAID OFF · \$5\.00 AHEAD/);
+  assert.ok(!/PAID OFF  /.test(html));
+});
