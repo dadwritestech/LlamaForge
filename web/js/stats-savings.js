@@ -34,6 +34,24 @@ function svChips(p) {
   }).join("");
 }
 
+// "that's 14.2 months of <plan>": headline savings over a plan's monthly list
+// price. Rotates through the plans that fit; null when none are worth a month.
+export function planFact(usd, plans, tick = 0) {
+  const v = Number(usd);
+  const fits = (Array.isArray(plans) ? plans : [])
+    .filter(p => Number(p.monthly_usd) > 0 && Number.isFinite(v) && v / p.monthly_usd >= 1);
+  if (!fits.length) return null;
+  const p = fits[tick % fits.length];
+  const months = v / p.monthly_usd;
+  return months >= 24 ? `${(months / 12).toFixed(1)} years of ${p.label}`
+                      : `${months.toFixed(1)} months of ${p.label}`;
+}
+
+function svPlan(p) {
+  const t = planFact(p.headline.usd, p.plans, Math.floor(Date.now() / 900000));
+  return t ? `<span class="sv-fact" title="Headline savings divided by the plan's monthly list price">THAT'S ${esc(t)}</span>` : "";
+}
+
 function svFoot(p) {
   const src = p.source === "cached" ? "FINEPRINT" : "BUNDLED";
   return `<div class="sv-foot">
@@ -41,6 +59,7 @@ function svFoot(p) {
     <span>PRICES ${esc(src)} ${esc(p.updated)}</span>
     <button class="chip" data-sv-refresh title="Fetch the latest prices from Fineprint (one request; nothing about you is sent)">UPDATE</button>
     <label class="sv-auto"><input type="checkbox" data-sv-auto${p.refresh_enabled ? " checked" : ""}> AUTO-UPDATE WEEKLY</label>
+    ${svPlan(p)}
   </div>`;
 }
 

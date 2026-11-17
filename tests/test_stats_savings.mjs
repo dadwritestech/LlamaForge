@@ -98,3 +98,29 @@ test("settings drawer is closed by default and escapes vendor names", async () =
   assert.match(html, /<details class="sv-settings">/);
   assert.ok(!html.includes("<script>"));
 });
+
+test("planFact turns savings into plan-months", async () => {
+  const { planFact } = await loadSavings();
+  const plans = [{label: "Acme Plus", monthly_usd: 20}, {label: "Acme Max", monthly_usd: 100}];
+  assert.equal(planFact(284, plans, 0), "14.2 months of Acme Plus");
+  assert.equal(planFact(284, plans, 1), "2.8 months of Acme Max");
+  assert.equal(planFact(284, plans, 2), "14.2 months of Acme Plus");      // wraps
+  assert.equal(planFact(1000, [plans[0]], 0), "4.2 years of Acme Plus");  // >= 24 months
+});
+
+test("planFact is hidden below one month, with no plans, or on bad numbers", async () => {
+  const { planFact } = await loadSavings();
+  assert.equal(planFact(19.99, [{label: "A", monthly_usd: 20}], 0), null);
+  assert.equal(planFact(500, [], 0), null);
+  assert.equal(planFact(500, undefined, 0), null);
+  assert.equal(planFact(NaN, [{label: "A", monthly_usd: 20}], 0), null);
+  assert.equal(planFact(500, [{label: "A", monthly_usd: 0}], 0), null);
+});
+
+test("the footer shows the plan fact and escapes plan labels", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({plans: [{label: "<b>Plus</b>", monthly_usd: 20}]}));
+  assert.match(html, /class="sv-fact"[^>]*>THAT'S 20\.6 months of &lt;b&gt;Plus&lt;\/b&gt;/);
+  const none = renderSavings(payload({plans: []}));
+  assert.ok(!none.includes("sv-fact"));
+});
