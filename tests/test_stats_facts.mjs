@@ -16,11 +16,15 @@ async function loadStatsModule() {
   const batchesSource = (await readFile(new URL("../web/js/batches.js", import.meta.url), "utf8"))
     .replace('"./core.js"', `"${coreUrl}"`);
   const batchesUrl = `data:text/javascript;base64,${Buffer.from(batchesSource).toString("base64")}`;
+  const savingsSource = (await readFile(new URL("../web/js/stats-savings.js", import.meta.url), "utf8"))
+    .replace('"./core.js"', `"${coreUrl}"`);
+  const savingsUrl = `data:text/javascript;base64,${Buffer.from(savingsSource).toString("base64")}`;
   const statsSource = (await readFile(new URL("../web/js/stats.js", import.meta.url), "utf8"))
     .replace('"./core.js"', `"${coreUrl}"`)
     .replace('"./stats-facts.js"', `"${factsUrl}"`)
     .replace('"./bays.js"', `"${baysUrl}"`)
-    .replace('"./batches.js"', `"${batchesUrl}"`);
+    .replace('"./batches.js"', `"${batchesUrl}"`)
+    .replace('"./stats-savings.js"', `"${savingsUrl}"`);
   return import(`data:text/javascript;base64,${Buffer.from(statsSource).toString("base64")}#${++moduleSerial}`);
 }
 
@@ -210,3 +214,23 @@ function statsPayload(mostUsed) {
     daily: [],
   };
 }
+
+test("a silent refresh keeps the savings node and its focus", async () => {
+  const stats = await loadStatsModule();
+  const focused = {focusCalls: 0, focus() { this.focusCalls++; }};
+  const keep = {contains: el => el === focused, replaced: 0};
+  const fresh = {replaceWith(n) { this.with = n; }};
+  let rendered = false;
+  const view = {
+    set innerHTML(v) { rendered = true; }, get innerHTML() { return ""; },
+    querySelector: s => s === "#stats-savings" ? (rendered ? fresh : keep) : null,
+  };
+  globalThis.location = {origin: "http://localhost"};
+  globalThis.document = {activeElement: focused,
+    querySelector: s => s === "#view-stats" ? view : null};
+  globalThis.fetch = path => Promise.resolve({json: () => Promise.resolve(
+    path === "/api/stats" ? statsPayload("KEEP") : {gpus: []})});
+  await stats.loadStats(true);
+  assert.equal(fresh.with, keep);
+  assert.equal(focused.focusCalls, 1);
+});

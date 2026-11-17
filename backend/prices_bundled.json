@@ -1,0 +1,244 @@
+{
+ "schema": 1,
+ "updated": "2026-11-17",
+ "models": [
+  {
+   "vendor": "anthropic",
+   "id": "claude-fable-5.1",
+   "label": "Claude Fable 5.1",
+   "tier": "flagship",
+   "history": [
+    {
+     "from": "2026-09-08",
+     "in_per_m": 10.0,
+     "out_per_m": 50.0
+    }
+   ],
+   "until": null,
+   "source_url": "https://platform.claude.com/docs/en/about-claude/pricing"
+  },
+  {
+   "vendor": "anthropic",
+   "id": "claude-haiku-5.5",
+   "label": "Claude Haiku 5.5",
+   "tier": "budget",
+   "history": [
+    {
+     "from": "2026-10-13",
+     "in_per_m": 0.1,
+     "out_per_m": 0.5
+    }
+   ],
+   "until": null,
+   "source_url": "https://platform.claude.com/docs/en/about-claude/pricing"
+  },
+  {
+   "vendor": "openai",
+   "id": "gpt-6-astra",
+   "label": "GPT-6 Astra",
+   "tier": "flagship",
+   "history": [
+    {
+     "from": "2026-09-04",
+     "in_per_m": 10.0,
+     "out_per_m": 50.0
+    }
+   ],
+   "until": null,
+   "source_url": "https://developers.openai.com/api/docs/pricing"
+  },
+  {
+   "vendor": "openai",
+   "id": "gpt-6-luna",
+   "label": "GPT-6 Luna",
+   "tier": "budget",
+   "history": [
+    {
+     "from": "2026-09-25",
+     "in_per_m": 0.1,
+     "out_per_m": 0.5
+    }
+   ],
+   "until": null,
+   "source_url": "https://developers.openai.com/api/docs/pricing"
+  },
+  {
+   "vendor": "google",
+   "id": "gemini-4-argon",
+   "label": "Gemini 4 Argon",
+   "tier": "flagship",
+   "history": [
+    {
+     "from": "2026-10-16",
+     "in_per_m": 2.0,
+     "out_per_m": 10.0
+    }
+   ],
+   "until": null,
+   "source_url": "https://ai.google.dev/gemini-api/docs/pricing"
+  },
+  {
+   "vendor": "google",
+   "id": "gemini-3.5-flash-lite",
+   "label": "Gemini 3.5 Flash-Lite",
+   "tier": "budget",
+   "history": [
+    {
+     "from": "2026-07-22",
+     "in_per_m": 0.3,
+     "out_per_m": 2.5
+    }
+   ],
+   "until": null,
+   "source_url": "https://ai.google.dev/gemini-api/docs/pricing"
+  },
+  {
+   "vendor": "xai",
+   "id": "grok-4.7",
+   "label": "Grok 4.7",
+   "tier": "flagship",
+   "history": [
+    {
+     "from": "2026-10-02",
+     "in_per_m": 2.0,
+     "out_per_m": 6.0
+    }
+   ],
+   "until": null,
+   "source_url": "https://docs.x.ai/developers/models"
+  },
+  {
+   "vendor": "mistral",
+   "id": "mistral-large",
+   "label": "Mistral Large",
+   "tier": "flagship",
+   "history": [
+    {
+     "from": "2026-06-03",
+     "in_per_m": 2.0,
+     "out_per_m": 6.0
+    },
+    {
+     "from": "2026-08-20",
+     "in_per_m": 0.5,
+     "out_per_m": 1.5
+    }
+   ],
+   "until": null,
+   "source_url": "https://mistral.ai/pricing"
+  },
+  {
+   "vendor": "deepseek",
+   "id": "deepseek-v4-pro",
+   "label": "DeepSeek V4 Pro",
+   "tier": "flagship",
+   "history": [
+    {
+     "from": "2026-05-01",
+     "in_per_m": 0.435,
+     "out_per_m": 0.87
+    },
+    {
+     "from": "2026-08-16",
+     "in_per_m": 0.66,
+     "out_per_m": 1.98
+    }
+   ],
+   "until": null,
+   "source_url": "https://api-docs.deepseek.com/quick_start/pricing"
+  },
+  {
+   "vendor": "deepseek",
+   "id": "deepseek-flash",
+   "label": "DeepSeek Flash",
+   "tier": "budget",
+   "history": [
+    {
+     "from": "2026-05-01",
+     "in_per_m": 0.14,
+     "out_per_m": 0.28
+    },
+    {
+     "from": "2026-08-16",
+     "in_per_m": 0.22,
+     "out_per_m": 0.66
+    },
+    {
+     "from": "2026-09-15",
+     "in_per_m": 0.15,
+     "out_per_m": 0.6
+    }
+   ],
+   "until": null,
+   "source_url": "https://api-docs.deepseek.com/quick_start/pricing"
+  },
+  {
+   "vendor": "groq",
+   "id": "openai/gpt-oss-120b",
+   "label": "GPT-OSS 120B (Groq)",
+   "tier": "flagship",
+   "history": [
+    {
+     "from": "2026-04-30",
+     "in_per_m": 0.15,
+     "out_per_m": 0.6
+    }
+   ],
+   "until": null,
+   "source_url": "https://console.groq.com/docs/models"
+  },
+  {
+   "vendor": "groq",
+   "id": "openai/gpt-oss-20b",
+   "label": "GPT-OSS 20B (Groq)",
+   "tier": "budget",
+   "history": [
+    {
+     "from": "2026-04-30",
+     "in_per_m": 0.075,
+     "out_per_m": 0.3
+    }
+   ],
+   "until": null,
+   "source_url": "https://console.groq.com/docs/models"
+  }
+ ],
+ "plans": [
+  {
+   "vendor": "anthropic",
+   "id": "claude-pro",
+   "label": "Claude Pro",
+   "monthly_usd": 20.0
+  },
+  {
+   "vendor": "anthropic",
+   "id": "claude-max-5x",
+   "label": "Claude Max (5x)",
+   "monthly_usd": 100.0
+  },
+  {
+   "vendor": "cursor",
+   "id": "cursor-plus",
+   "label": "Cursor Plus",
+   "monthly_usd": 8.0
+  },
+  {
+   "vendor": "cursor",
+   "id": "cursor-premium",
+   "label": "Cursor Premium",
+   "monthly_usd": 30.0
+  },
+  {
+   "vendor": "github-copilot",
+   "id": "copilot-pro",
+   "label": "GitHub Copilot Pro",
+   "monthly_usd": 10.0
+  },
+  {
+   "vendor": "github-copilot",
+   "id": "copilot-pro-plus",
+   "label": "GitHub Copilot Pro+",
+   "monthly_usd": 39.0
+  }
+ ]
+}

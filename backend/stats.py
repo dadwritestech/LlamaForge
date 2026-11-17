@@ -12,7 +12,7 @@ daily totals to stats.json. Live numbers are reported per model too. Pure stdlib
 import json, os, re, threading, time, urllib.request, urllib.parse
 from datetime import date
 
-import atomicio, config, network_policy
+import atomicio, config, network_policy, osplat
 
 ROOT       = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATS_FILE = os.path.join(ROOT, "stats.json")
@@ -35,10 +35,25 @@ def vllm_token_totals(metrics):
     return (metrics.get(VLLM_PROMPT_TOTAL, 0.0),
             metrics.get(VLLM_GEN_TOTAL, 0.0))
 
+def power_draw_w():
+    """Total board power draw in watts across NVIDIA GPUs; 0.0 when
+    nvidia-smi has nothing (no NVIDIA GPU, no driver)."""
+    out = osplat.run_text(["nvidia-smi", "--query-gpu=power.draw",
+                           "--format=csv,noheader,nounits"], timeout=5)
+    total = 0.0
+    for ln in out.splitlines():
+        try:
+            total += float(ln.strip())
+        except ValueError:
+            pass
+    return total
 
+
+ENERGY_MAX_GAP = 60   # longest interval one energy sample may stand for, secs
 POLL_SECS  = 5       # how often we scrape the router
 FLUSH_SECS = 15      # min interval between stats.json writes
-DAILY_KEEP = 30      # retain ~a month of daily buckets (UI toggles 14/30 days)
+DAILY_RETAIN = 1100  # per-day buckets kept (~3 years): the cloud-cost panel prices each day
+DAILY_SHOW   = 30    # buckets sent to the Stats tab (UI toggles 14/30 days)
 
 _METRIC_RE = re.compile(r"^([a-zA-Z_:][\w:]*)(\{[^}]*\})?\s+([0-9eE.+-]+)\s*$")
 
@@ -73,6 +88,7 @@ class StatsTracker:
         self._vprev_model = None
         self._idle = {}            # model -> was generation idle last poll (run count)
         self._dirty = False
+        self._last_energy_t = None   # monotonic time of the previous energy sample
         self._last_flush = 0.0
         self.live = {"prompt_per_sec": 0.0, "gen_per_sec": 0.0,
                      "requests_processing": 0, "loaded_model": None,
@@ -173,8 +189,22 @@ class StatsTracker:
                                             {"prompt": 0, "generated": 0})
         day["prompt"] += int(dp)
         day["generated"] += int(dg)
-        for d in sorted(self.data["daily"])[:-DAILY_KEEP]:
+        for d in sorted(self.data["daily"])[:-DAILY_RETAIN]:
             self.data["daily"].pop(d, None)
+        self._dirty = True
+
+    def _record_energy(self, watts, now=None):
+        """Watt-hours drawn since the previous sample (measured, capped at
+        ENERGY_MAX_GAP; POLL_SECS for the first), into today's bucket. Caller
+        holds the lock."""
+        now = time.monotonic() if now is None else now
+        prev, self._last_energy_t = self._last_energy_t, now
+        secs = POLL_SECS if prev is None else min(ENERGY_MAX_GAP, max(0.0, now - prev))
+        if watts <= 0:
+            return
+        day = self.data["daily"].setdefault(date.today().isoformat(),
+                                            {"prompt": 0, "generated": 0})
+        day["wh"] = round(day.get("wh", 0.0) + watts * secs / 3600.0, 4)
         self._dirty = True
 
     # ---------- polling ----------
@@ -239,6 +269,14 @@ class StatsTracker:
             except Exception:
                 scraped[model] = None
         names = list(scraped)
+        # Energy only when the user gave an electricity price: nvidia-smi takes
+        # tens of ms, so don't spawn it every poll for nothing. Counted whenever
+        # a model is loaded (idle-but-loaded draw included, so the payback
+        # meter is not flattering).
+        if names and (config.load().get("payback") or {}).get("kwh_usd"):
+            watts = power_draw_w()
+            with self.lock:
+                self._record_energy(watts)
         per = [{"id": mid, "where": where[mid],
                 "gen_per_sec": m.get(M_GEN_PER_SEC, 0.0),
                 "prompt_per_sec": m.get(M_PROMPT_PER_SEC, 0.0),
@@ -307,6 +345,22 @@ class StatsTracker:
             self._dirty = True
             self._flush(force=True)
 
+    def ledger(self):
+        """Everything the cloud-cost panel prices: every retained day, the
+        all-time totals, and the "undated" remainder (tokens counted before the
+        per-day ledger existed, or trimmed past retention)."""
+        with self.lock:
+            models = self.data["models"].values()
+            tp = sum(m["prompt"] for m in models)
+            tg = sum(m["generated"] for m in models)
+            days = [{"date": d, **v} for d, v in sorted(self.data["daily"].items())]
+            dp = sum(d.get("prompt", 0) for d in days)
+            dg = sum(d.get("generated", 0) for d in days)
+            return {"days": days,
+                    "undated": {"prompt": max(0, tp - dp), "generated": max(0, tg - dg)},
+                    "totals": {"prompt": tp, "generated": tg},
+                    "first_seen": self.data.get("first_seen") or time.time()}
+
     def summary(self):
         with self.lock:
             models = self.data["models"]
@@ -331,7 +385,7 @@ class StatsTracker:
             tot_g = sum(m["generated"] for m in models.values())
             tot_secs = sum(m["loaded_secs"] for m in models.values())
             most = per_model[0]["id"] if per_model and per_model[0]["tokens"] > 0 else None
-            daily = [{"date": d, **v} for d, v in sorted(self.data["daily"].items())][-DAILY_KEEP:]
+            daily = [{"date": d, **v} for d, v in sorted(self.data["daily"].items())][-DAILY_SHOW:]
             return {
                 "totals": {
                     "prompt": tot_p, "generated": tot_g, "tokens": tot_p + tot_g,

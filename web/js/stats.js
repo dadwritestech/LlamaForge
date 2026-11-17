@@ -3,6 +3,7 @@ import { $, $$, esc, setHTML, api, toast, fmtNum, fmtDur, fmtAgo, meter, motionO
 import { createFactRotator, normalizeVram } from "./stats-facts.js";
 import { bayPlans, bayInputs, cargoHue } from "./bays.js";
 import { initBatches, refreshBatches, batchesCached } from "./batches.js";
+import { initSavings, loadSavings, savingsHtml, savingsEditing } from "./stats-savings.js";
 
 let statsSort = "tokens", statsRange = 14, statsRequest = 0;
 let gpuRequest = null, lastGpuPayload, hasGpuPayload = false;
@@ -41,6 +42,7 @@ export function initStats(openRig = () => {}) {
     if (e.target.closest("[data-rigshare]")) openRig();
   });
   initBatches(view);
+  initSavings(view);
   // a skin switch redraws from what we have, unless Stowage needs a fuller payload
   document.addEventListener("lf-skin", () => {
     if (!$("#stats-vram") || !hasGpuPayload) return;
@@ -154,12 +156,14 @@ function refreshStatsVram() {
 
 
 export async function loadStats(silent) {
+  if (silent && savingsEditing()) return;       // don't replace inputs mid-edit
   const request = ++statsRequest;
   const v = $("#view-stats");
   if (!silent) setHTML(v, `<div class="skel">LOADING STATS...</div>`);
   refreshStatsVram();
   const s = await api("/api/stats").catch(() => null);
   if (request !== statsRequest) return;
+  if (silent && savingsEditing()) return;       // focus moved into a field while we waited
   // fetch() doesn't reject on HTTP errors, so a 404/500 arrives as a parsed
   // error body, not an exception - guard on shape, not just the catch.
   if (!s || s.error || !Array.isArray(s.per_model)) {
@@ -177,9 +181,14 @@ export async function loadStats(silent) {
   const restoreDetailsFocus = !!oldSummary && document.activeElement === oldSummary;
   const detailsOpen = !!$(".token-scale-details", v)?.open;
   const batchPyOpen = !!$(".batch-py", v)?.open;
+  // loadSavings owns #stats-savings: a silent refresh keeps the live node (and
+  // its focus, open drawer and half-typed fields) instead of rebuilding it.
+  const keep = silent ? $("#stats-savings", v) : null;
+  const keepFocus = keep?.contains?.(document.activeElement) ? document.activeElement : null;
   setHTML(v, `
     <div class="stats-body${silent ? "" : " intro"}">
     ${renderTokenScale(t.generated, fact, detailsOpen)}
+    <div id="stats-savings">${savingsHtml()}</div>
     <div class="stats-vram" id="stats-vram" aria-label="GPU VRAM and system RAM usage">${hasGpuPayload ? vramView(lastGpuPayload) : `<div class="stats-vram-empty">VRAM TELEMETRY LOADING...</div>`}</div>
     <div class="gpus" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
       ${statCard("Tokens processed", fmtNum(t.tokens), [t.tokens, "num"])}
@@ -233,7 +242,12 @@ export async function loadStats(silent) {
       :`<div class="note">No models have logged usage yet.</div>`}
     </div>
     ${batchesCached(batchPyOpen)}</div>`);
+  if (keep) {
+    $("#stats-savings", v)?.replaceWith(keep);
+    keepFocus?.focus?.({preventScroll: true});
+  }
   refreshBatches();
+  loadSavings();
   if (!silent) countUp(v);
   if (restoreDetailsFocus) $(".token-scale-details summary", v)?.focus({preventScroll: true});
 }

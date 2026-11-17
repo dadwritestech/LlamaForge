@@ -5,6 +5,7 @@ models.ini
 config.json.backup-*
 models.ini.backup-*
 stats.json
+prices.json
 arena.json
 proving.json
 footprints.json

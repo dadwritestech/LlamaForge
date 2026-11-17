@@ -18,6 +18,7 @@ content_type. Raising ApiError(status, message) produces {"error": message}.
 Streaming responses (the Anthropic and OpenAI SSE proxies) are not in these
 tables: they write to the socket themselves and stay in server.py.
 """
+from datetime import date
 import contextlib, json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error, urllib.parse
 
 import config, argspec, hardware, osplat, prereqs, scanner, hub, router_ctl, stats, telemetry
@@ -27,7 +28,7 @@ import vram_predict, gpuprobe
 import wsl, vllm_ctl, vllm_registry, vllm_setup, vllm_job, vllm_hub, vllm_download
 import gguf, diag, backends, prebuilt, version, slots, slotctl, slotproc, builds, compat
 import idle, reclaim, tmpldoctor, samplers, reupload, mcp_server, ollama, piinstall, tts, logfiles, loadprog, gamemode, footprint, elastic, slotkeep
-import service
+import service, prices, payback
 import claudelaunch, rigcard, watchdog, phone, arena, proving, prtry, prbench, batchapi, batchrun, stt, xray
 import base64
 from builder import BuildManager
@@ -2529,6 +2530,39 @@ def post_stats_reset(req):
     return 200, {"ok": True}
 
 
+def get_prices(req):
+    c = cfg()
+    now = time.time()
+    if prices.due(c, now):
+        prices.refresh_async()                  # opt-in weekly check; never blocks the panel
+    table, source = prices.load()
+    names = [g.get("name") for g in _GPU_TELEMETRY.get() if g.get("name")]
+    ledger = stats.TRACKER.ledger()
+    out = prices.build_payload(table, source, c, ledger, req.q("window", "all"), gpu_names=names)
+    head = prices.pick_headline(table["models"], prices.settings_from_cfg(c)["headline"])
+    out["payback"] = payback.build(c.get("payback"), head, ledger, date.today())
+    return 200, out
+
+
+def post_prices_refresh(req):
+    ok, message = prices.refresh()
+    return 200, {"ok": ok, "message": message}
+
+
+def post_prices_settings(req):
+    """Cloud-cost settings. Deliberately not in CONFIG_WRITABLE: these keys are
+    private and are never echoed through the public config."""
+    accepted, rejected = prices.clean_settings(req.body)
+    if rejected and not accepted:
+        raise ApiError(400, "not settable via /api/prices/settings: " + ", ".join(sorted(rejected)))
+    if accepted:
+        config.update(accepted)
+    out = {"ok": True, "applied": sorted(accepted)}
+    if rejected:
+        out["rejected"] = sorted(rejected)
+    return 200, out
+
+
 # Keys the dashboard may set through /api/config, with a validator each.
 #
 # This is an allowlist rather than a blanket `cfg.update(body)` because the
@@ -4018,6 +4052,9 @@ def post_elastic_grow(req):
 # themselves, so these two join them here.
 GET_ROUTES["/api/elastic"] = get_elastic
 POST_ROUTES["/api/elastic/grow"] = post_elastic_grow
+GET_ROUTES["/api/prices"] = get_prices
+POST_ROUTES["/api/prices/refresh"] = post_prices_refresh
+POST_ROUTES["/api/prices/settings"] = post_prices_settings
 FORGE = forge_panel.Panel(sys.modules[__name__])
 FORGE.register(GET_ROUTES, POST_ROUTES)
 embers_panel.MAIN_FN = lambda: SLOTS._main()   # Ask lists the pool's main model first
