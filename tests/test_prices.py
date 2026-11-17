@@ -330,6 +330,12 @@ class CleanSettingsTest(unittest.TestCase):
         self.assertEqual(sorted(bad), ["evil", "price_baselines", "price_headline",
                                        "price_hidden", "price_refresh"])
 
+    def test_payback_is_cleaned_and_validated(self):
+        ok, bad = prices.clean_settings({"payback": {"paid": {"A": 10, "B": 0}, "since": ""}})
+        self.assertEqual((ok["payback"], bad), ({"paid": {"A": 10.0}, "since": ""}, []))
+        ok, bad = prices.clean_settings({"payback": {"paid": {"A": -1}}})
+        self.assertEqual((ok, bad), ({}, ["payback"]))
+
     def test_size_limits(self):
         big = {f"v{i}": "x" for i in range(60)}
         ok, bad = prices.clean_settings({"price_baselines": big, "price_hidden": ["a"] * 60})

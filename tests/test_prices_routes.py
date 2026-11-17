@@ -91,6 +91,36 @@ class PricesRoutes(unittest.TestCase):
         with self.assertRaises(self.routes.ApiError):
             self.routes.post_config(self.routes.Req({"price_refresh": True}))
 
+    def test_payback_absent_until_a_price_is_entered(self):
+        _, out = self.routes.get_prices(self.routes.Req())
+        self.assertIsNone(out["payback"])
+
+    def test_payback_settings_roundtrip_and_meter(self):
+        code, out = self.routes.post_prices_settings(self.routes.Req(
+            {"payback": {"paid": {"RTX 5080": 120.0}, "since": "2026-11-01", "kwh_usd": 0.0}}))
+        self.assertEqual(out["applied"], ["payback"])
+        _, got = self.routes.get_prices(self.routes.Req())
+        self.assertEqual(got["payback_settings"]["paid"], {"RTX 5080": 120.0})
+        self.assertAlmostEqual(got["payback"]["pct"], 50.0)      # $60 saved of $120
+        self.assertEqual(got["payback"]["gpus"], ["RTX 5080"])
+
+    def test_bad_payback_is_rejected(self):
+        with self.assertRaises(self.routes.ApiError):
+            self.routes.post_prices_settings(self.routes.Req({"payback": {"paid": {"A": -5}}}))
+
+    def test_clearing_payback(self):
+        self.routes.post_prices_settings(self.routes.Req({"payback": {"paid": {"A": 10.0}}}))
+        self.routes.post_prices_settings(self.routes.Req({"payback": {}}))
+        self.assertEqual(config.load()["payback"], {})
+        _, got = self.routes.get_prices(self.routes.Req())
+        self.assertIsNone(got["payback"])
+
+    def test_gpu_names_come_from_telemetry(self):
+        with mock.patch.object(self.routes._GPU_TELEMETRY, "get",
+                               return_value=[{"name": "RTX 5080"}, {"index": 1}]):
+            _, out = self.routes.get_prices(self.routes.Req())
+        self.assertEqual(out["gpu_names"], ["RTX 5080"])
+
     def test_routes_are_registered(self):
         self.assertIs(self.routes.GET_ROUTES["/api/prices"], self.routes.get_prices)
         self.assertIs(self.routes.POST_ROUTES["/api/prices/refresh"], self.routes.post_prices_refresh)

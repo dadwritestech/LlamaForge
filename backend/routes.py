@@ -28,7 +28,7 @@ import vram_predict, gpuprobe
 import wsl, vllm_ctl, vllm_registry, vllm_setup, vllm_job, vllm_hub, vllm_download
 import gguf, diag, backends, prebuilt, version, slots, slotctl, slotproc, builds, compat
 import idle, reclaim, tmpldoctor, samplers, reupload, mcp_server, ollama, piinstall, tts, logfiles, loadprog, gamemode, footprint, elastic, slotkeep
-import service, prices
+import service, prices, payback
 import claudelaunch, rigcard, watchdog, phone, arena, proving, prtry, prbench, batchapi, batchrun, stt, xray
 import base64
 from builder import BuildManager
@@ -2537,8 +2537,11 @@ def get_prices(req):
         prices.refresh_async()                  # opt-in weekly check; never blocks the panel
     table, source = prices.load()
     names = [g.get("name") for g in _GPU_TELEMETRY.get() if g.get("name")]
-    return 200, prices.build_payload(table, source, c, stats.TRACKER.ledger(),
-                                     req.q("window", "all"), gpu_names=names)
+    ledger = stats.TRACKER.ledger()
+    out = prices.build_payload(table, source, c, ledger, req.q("window", "all"), gpu_names=names)
+    head = prices.pick_headline(table["models"], prices.settings_from_cfg(c)["headline"])
+    out["payback"] = payback.build(c.get("payback"), head, ledger, date.today())
+    return 200, out
 
 
 def post_prices_refresh(req):

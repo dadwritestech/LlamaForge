@@ -314,7 +314,13 @@ def _str_map(v):
                     and 0 < len(x) <= 120 for k, x in v.items()))
 
 
+def _payback_ok(v):
+    import payback                      # late: payback imports this module
+    return payback.clean(v) is not None
+
+
 _SETTINGS = {
+    "payback":         _payback_ok,
     "price_refresh":   lambda v: isinstance(v, bool),
     "price_headline":  lambda v: isinstance(v, str) and len(v) <= 120,
     "price_baselines": _str_map,
@@ -329,6 +335,9 @@ def clean_settings(body):
         check = _SETTINGS.get(k)
         if check is None or not check(v):
             bad.append(k)
+        elif k == "payback":
+            import payback
+            ok[k] = payback.clean(v)    # store the cleaned copy, not the raw body
         else:
             ok[k] = v
     return ok, bad
