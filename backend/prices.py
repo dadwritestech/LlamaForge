@@ -228,3 +228,107 @@ def build_payload(table, source, cfg, ledger, window="all", today=None, now=None
         "payback_settings": cfg.get("payback") or {},
         "gpu_names": list(gpu_names),
     }
+
+
+# ------------------------------------------------------------- table + refresh
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return doc if not validate(doc) else None
+
+
+def load():
+    """(table, source). The newer of the cached feed copy and the bundled seed;
+    the cache wins a tie. An unreadable or invalid cache is ignored."""
+    found = []
+    for path, src in ((CACHE, "cached"), (BUNDLED, "bundled")):
+        doc = _read(path)
+        if doc:
+            found.append((doc["updated"], src == "cached", doc, src))
+    if not found:
+        raise RuntimeError("the bundled prices table is missing or invalid")
+    _, _, doc, src = max(found, key=lambda t: (t[0], t[1]))
+    return doc, src
+
+
+_LOCK = threading.Lock()
+
+
+def _http_fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "LlamaForge/1.0 (+local model manager)"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return r.read(MAX_BYTES + 1)
+
+
+def refresh(fetch=_http_fetch, now=time.time):
+    """One GET of the feed. (ok, message). Any failure keeps the last good file.
+    The attempt is stamped either way so a dead feed is not retried on every
+    panel refresh. Sends nothing about the user."""
+    if not _LOCK.acquire(blocking=False):
+        return False, "a price update is already running"
+    try:
+        config.update({"price_checked_at": now()})
+        try:
+            raw = fetch(FEED_URL)
+        except Exception as e:
+            return False, f"could not reach the price feed ({e.__class__.__name__})"
+        if len(raw) > MAX_BYTES:
+            return False, "the price feed is too large"
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            return False, "the price feed is not valid JSON"
+        why = validate(doc)
+        if why:
+            return False, "price feed rejected: " + why
+        cur, _ = load()
+        if doc["updated"] < cur["updated"]:
+            return False, "the price feed is older than the table in use"
+        atomicio.write_json(CACHE, doc)
+        return True, "prices updated to " + doc["updated"]
+    finally:
+        _LOCK.release()
+
+
+def due(cfg, now):
+    """True when the user opted in and the last attempt was over a week ago."""
+    return bool(cfg.get("price_refresh")) and now - float(cfg.get("price_checked_at") or 0) > STALE_SECS
+
+
+def refresh_async():
+    threading.Thread(target=refresh, daemon=True, name="prices-refresh").start()
+
+
+# ------------------------------------------------------------------ settings
+def _str_list(v):
+    return (isinstance(v, list) and len(v) <= 50
+            and all(isinstance(x, str) and 0 < len(x) <= 120 for x in v))
+
+
+def _str_map(v):
+    return (isinstance(v, dict) and len(v) <= 50
+            and all(isinstance(k, str) and isinstance(x, str) and 0 < len(k) <= 120
+                    and 0 < len(x) <= 120 for k, x in v.items()))
+
+
+_SETTINGS = {
+    "price_refresh":   lambda v: isinstance(v, bool),
+    "price_headline":  lambda v: isinstance(v, str) and len(v) <= 120,
+    "price_baselines": _str_map,
+    "price_hidden":    _str_list,
+}
+
+
+def clean_settings(body):
+    """(accepted, rejected_keys). Unknown or ill-typed keys are named, not dropped."""
+    ok, bad = {}, []
+    for k, v in (body or {}).items():
+        check = _SETTINGS.get(k)
+        if check is None or not check(v):
+            bad.append(k)
+        else:
+            ok[k] = v
+    return ok, bad

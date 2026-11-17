@@ -99,6 +99,15 @@ DEFAULTS = {
     # A pin other than the router's own build runs the model in its own process.
     "model_builds":      {},
     "slot_port_base":    8100,                  # first port for those processes (slotproc)
+    # Cloud-cost equivalent (prices.py). Private on purpose: none of these are in
+    # network_policy.PUBLIC_CONFIG_KEYS or routes.CONFIG_WRITABLE; they are
+    # written only by /api/prices/settings.
+    "price_refresh":     False,                 # opt in to a weekly price-table check
+    "price_checked_at":  0,                     # epoch of the last refresh attempt
+    "price_headline":    "",                    # model id pinned for the headline ("" = cheapest flagship)
+    "price_baselines":   {},                    # {vendor: model_id} - show only that model for the vendor
+    "price_hidden":      [],                    # vendors with no chip
+    "payback":           {},                    # {paid: {gpu: usd}, since: date, kwh_usd: n} - never leaves this machine
 }
 
 def load():

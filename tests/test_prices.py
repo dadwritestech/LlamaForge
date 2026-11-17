@@ -202,5 +202,140 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(p["gpu_names"], ["RTX 5080"])
 
 
+import json, os, shutil, tempfile
+
+import config
+
+
+class TempEnv(unittest.TestCase):
+    """config.json, the cache file and the bundled seed all live in a tempdir."""
+
+    def setUp(self):
+        self._saved = (config.CONFIG, prices.CACHE, prices.BUNDLED)
+        self.dir = tempfile.mkdtemp()
+        config.CONFIG = os.path.join(self.dir, "config.json")
+        prices.CACHE = os.path.join(self.dir, "prices.json")
+        prices.BUNDLED = os.path.join(self.dir, "bundled.json")
+        self.write(prices.BUNDLED, doc(updated="2026-11-01"))
+
+    def tearDown(self):
+        config.CONFIG, prices.CACHE, prices.BUNDLED = self._saved
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def write(self, path, d):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+
+
+class LoadTest(TempEnv):
+    def test_bundled_when_no_cache(self):
+        d, src = prices.load()
+        self.assertEqual((d["updated"], src), ("2026-11-01", "bundled"))
+
+    def test_newer_cache_wins(self):
+        self.write(prices.CACHE, doc(updated="2026-11-10"))
+        d, src = prices.load()
+        self.assertEqual((d["updated"], src), ("2026-11-10", "cached"))
+
+    def test_newer_bundle_beats_an_old_cache(self):
+        self.write(prices.CACHE, doc(updated="2026-10-01"))
+        d, src = prices.load()
+        self.assertEqual((d["updated"], src), ("2026-11-01", "bundled"))
+
+    def test_corrupt_cache_is_ignored(self):
+        with open(prices.CACHE, "w") as f:
+            f.write("{not json")
+        self.assertEqual(prices.load()[1], "bundled")
+        self.write(prices.CACHE, doc(schema=9, updated="2026-12-01"))
+        self.assertEqual(prices.load()[1], "bundled")
+
+
+class RefreshTest(TempEnv):
+    def fetch_of(self, d):
+        raw = d if isinstance(d, bytes) else json.dumps(d).encode()
+        return lambda url: raw
+
+    def test_good_feed_is_cached_and_stamped(self):
+        ok, msg = prices.refresh(self.fetch_of(doc(updated="2026-11-12")), now=lambda: 5000.0)
+        self.assertTrue(ok, msg)
+        with open(prices.CACHE, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["updated"], "2026-11-12")
+        self.assertEqual(config.load()["price_checked_at"], 5000.0)
+
+    def test_invalid_json_keeps_last_good(self):
+        ok, _ = prices.refresh(self.fetch_of(b"<html>"), now=lambda: 7.0)
+        self.assertFalse(ok)
+        self.assertFalse(os.path.exists(prices.CACHE))
+        self.assertEqual(config.load()["price_checked_at"], 7.0)   # attempt is recorded
+
+    def test_rejected_by_validation(self):
+        ok, msg = prices.refresh(self.fetch_of(doc(schema=2, updated="2026-12-01")))
+        self.assertFalse(ok)
+        self.assertIn("rejected", msg)
+        self.assertFalse(os.path.exists(prices.CACHE))
+
+    def test_older_than_current_is_refused(self):
+        ok, msg = prices.refresh(self.fetch_of(doc(updated="2026-10-01")))
+        self.assertFalse(ok)
+        self.assertIn("older", msg)
+
+    def test_network_error_is_reported_and_stamped(self):
+        def boom(url):
+            raise OSError("down")
+        ok, msg = prices.refresh(boom, now=lambda: 9.0)
+        self.assertFalse(ok)
+        self.assertEqual(config.load()["price_checked_at"], 9.0)
+
+    def test_oversized_feed_is_refused(self):
+        ok, msg = prices.refresh(self.fetch_of(b"x" * (prices.MAX_BYTES + 1)))
+        self.assertFalse(ok)
+        self.assertIn("large", msg)
+
+
+class DueTest(unittest.TestCase):
+    def test_due(self):
+        day = 86400
+        self.assertFalse(prices.due({"price_refresh": False, "price_checked_at": 0}, 10 * day))
+        self.assertTrue(prices.due({"price_refresh": True, "price_checked_at": 0}, 10 * day))
+        self.assertFalse(prices.due({"price_refresh": True, "price_checked_at": 9 * day}, 10 * day))
+        self.assertTrue(prices.due({"price_refresh": True, "price_checked_at": 2 * day}, 10 * day))
+
+
+class DefaultsTest(TempEnv):
+    def test_defaults_exist_and_do_not_alias(self):
+        c = config.load()
+        self.assertEqual((c["price_refresh"], c["price_checked_at"], c["price_headline"]),
+                         (False, 0, ""))
+        c["price_baselines"]["x"] = "y"
+        c["price_hidden"].append("z")
+        c["payback"]["paid"] = {"gpu": 1}
+        c2 = config.load()
+        self.assertEqual((c2["price_baselines"], c2["price_hidden"], c2["payback"]), ({}, [], {}))
+
+
+class CleanSettingsTest(unittest.TestCase):
+    def test_accepts_valid_values(self):
+        ok, bad = prices.clean_settings({"price_refresh": True, "price_headline": "acme-big",
+                                         "price_baselines": {"acme": "acme-mini"},
+                                         "price_hidden": ["openai"]})
+        self.assertEqual(bad, [])
+        self.assertEqual(ok["price_refresh"], True)
+        self.assertEqual(ok["price_baselines"], {"acme": "acme-mini"})
+
+    def test_rejects_wrong_types_and_unknown_keys(self):
+        ok, bad = prices.clean_settings({"price_refresh": "yes", "price_headline": 5,
+                                         "price_baselines": {"a": 1}, "price_hidden": "acme",
+                                         "evil": 1})
+        self.assertEqual(ok, {})
+        self.assertEqual(sorted(bad), ["evil", "price_baselines", "price_headline",
+                                       "price_hidden", "price_refresh"])
+
+    def test_size_limits(self):
+        big = {f"v{i}": "x" for i in range(60)}
+        ok, bad = prices.clean_settings({"price_baselines": big, "price_hidden": ["a"] * 60})
+        self.assertEqual(ok, {})
+        self.assertEqual(len(bad), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
