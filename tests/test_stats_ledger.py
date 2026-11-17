@@ -73,5 +73,40 @@ class LedgerTest(LedgerCase):
         self.assertEqual([d["date"] for d in self.tr.ledger()["days"]], ["2026-11-01", "2026-11-17"])
 
 
+from unittest import mock
+
+
+class EnergyTest(LedgerCase):
+    def test_record_energy_adds_watt_hours_to_today(self):
+        with self.tr.lock:
+            self.tr._record_energy(300.0)
+            self.tr._record_energy(300.0)
+        wh = self.tr.data["daily"][date.today().isoformat()]["wh"]
+        self.assertAlmostEqual(wh, 2 * 300.0 * stats.POLL_SECS / 3600.0, places=3)
+
+    def test_zero_watts_is_a_no_op(self):
+        with self.tr.lock:
+            self.tr._record_energy(0.0)
+        self.assertEqual(self.tr.data["daily"], {})
+
+    def test_power_draw_sums_gpus_and_survives_noise(self):
+        out = "300.25\n[N/A]\n 120.5 \n"
+        with mock.patch.object(stats.osplat, "run_text", return_value=out) as rt:
+            self.assertAlmostEqual(stats.power_draw_w(), 420.75)
+        self.assertIn("power.draw", " ".join(rt.call_args[0][0]))
+
+    def test_power_draw_is_zero_without_nvidia_smi(self):
+        with mock.patch.object(stats.osplat, "run_text", return_value=""):
+            self.assertEqual(stats.power_draw_w(), 0.0)
+
+    def test_energy_survives_the_ledger_and_summary(self):
+        with self.tr.lock:
+            self.tr._record_tokens("m", 10, 5)
+            self.tr._record_energy(360.0)
+        today = date.today().isoformat()
+        self.assertIn("wh", self.tr.ledger()["days"][-1])
+        self.assertEqual(self.tr.summary()["daily"][-1]["date"], today)
+
+
 if __name__ == "__main__":
     unittest.main()

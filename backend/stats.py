@@ -12,7 +12,7 @@ daily totals to stats.json. Live numbers are reported per model too. Pure stdlib
 import json, os, re, threading, time, urllib.request, urllib.parse
 from datetime import date
 
-import atomicio, config, network_policy
+import atomicio, config, network_policy, osplat
 
 ROOT       = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATS_FILE = os.path.join(ROOT, "stats.json")
@@ -34,6 +34,19 @@ def vllm_token_totals(metrics):
     """(prompt_total, gen_total) from parsed vLLM /metrics."""
     return (metrics.get(VLLM_PROMPT_TOTAL, 0.0),
             metrics.get(VLLM_GEN_TOTAL, 0.0))
+
+def power_draw_w():
+    """Total board power draw in watts across NVIDIA GPUs; 0.0 when
+    nvidia-smi has nothing (no NVIDIA GPU, no driver)."""
+    out = osplat.run_text(["nvidia-smi", "--query-gpu=power.draw",
+                           "--format=csv,noheader,nounits"], timeout=5)
+    total = 0.0
+    for ln in out.splitlines():
+        try:
+            total += float(ln.strip())
+        except ValueError:
+            pass
+    return total
 
 
 POLL_SECS  = 5       # how often we scrape the router
@@ -178,6 +191,16 @@ class StatsTracker:
             self.data["daily"].pop(d, None)
         self._dirty = True
 
+    def _record_energy(self, watts):
+        """Watt-hours drawn over one poll interval, into today's bucket. Caller
+        holds the lock."""
+        if watts <= 0:
+            return
+        day = self.data["daily"].setdefault(date.today().isoformat(),
+                                            {"prompt": 0, "generated": 0})
+        day["wh"] = round(day.get("wh", 0.0) + watts * POLL_SECS / 3600.0, 4)
+        self._dirty = True
+
     # ---------- polling ----------
     def _poll_vllm(self):
         """Scrape vLLM's /metrics (if a model is loaded there) and attribute
@@ -240,6 +263,14 @@ class StatsTracker:
             except Exception:
                 scraped[model] = None
         names = list(scraped)
+        # Energy only when the user gave an electricity price: nvidia-smi takes
+        # tens of ms, so don't spawn it every poll for nothing. Counted whenever
+        # a model is loaded (idle-but-loaded draw included, so the payback
+        # meter is not flattering).
+        if names and (config.load().get("payback") or {}).get("kwh_usd"):
+            watts = power_draw_w()
+            with self.lock:
+                self._record_energy(watts)
         per = [{"id": mid, "where": where[mid],
                 "gen_per_sec": m.get(M_GEN_PER_SEC, 0.0),
                 "prompt_per_sec": m.get(M_PROMPT_PER_SEC, 0.0),
