@@ -1,5 +1,5 @@
 import conftest_paths  # noqa: F401
-import unittest
+import json, os, unittest
 
 import prices
 
@@ -335,6 +335,14 @@ class CleanSettingsTest(unittest.TestCase):
         ok, bad = prices.clean_settings({"price_baselines": big, "price_hidden": ["a"] * 60})
         self.assertEqual(ok, {})
         self.assertEqual(len(bad), 2)
+
+
+class BundledSeedTest(unittest.TestCase):
+    def test_bundled_seed_is_valid(self):
+        with open(os.path.join(os.path.dirname(prices.__file__), "prices_bundled.json"),
+                  encoding="utf-8") as f:
+            seed = json.load(f)
+        self.assertEqual(prices.validate(seed), "")
 
 
 if __name__ == "__main__":
