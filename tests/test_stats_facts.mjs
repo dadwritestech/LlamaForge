@@ -214,3 +214,23 @@ function statsPayload(mostUsed) {
     daily: [],
   };
 }
+
+test("a silent refresh keeps the savings node and its focus", async () => {
+  const stats = await loadStatsModule();
+  const focused = {focusCalls: 0, focus() { this.focusCalls++; }};
+  const keep = {contains: el => el === focused, replaced: 0};
+  const fresh = {replaceWith(n) { this.with = n; }};
+  let rendered = false;
+  const view = {
+    set innerHTML(v) { rendered = true; }, get innerHTML() { return ""; },
+    querySelector: s => s === "#stats-savings" ? (rendered ? fresh : keep) : null,
+  };
+  globalThis.location = {origin: "http://localhost"};
+  globalThis.document = {activeElement: focused,
+    querySelector: s => s === "#view-stats" ? view : null};
+  globalThis.fetch = path => Promise.resolve({json: () => Promise.resolve(
+    path === "/api/stats" ? statsPayload("KEEP") : {gpus: []})});
+  await stats.loadStats(true);
+  assert.equal(fresh.with, keep);
+  assert.equal(focused.focusCalls, 1);
+});

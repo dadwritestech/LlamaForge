@@ -167,3 +167,23 @@ test("GPU names are escaped in the bar and the inputs", async () => {
   const html = renderSavings(payload({gpu_names: [evil], payback: meter({gpus: [evil]})}));
   assert.ok(!html.includes("<img"));
 });
+
+const withActive = async (el, fn) => {
+  const old = globalThis.document;
+  globalThis.document = {activeElement: el};
+  try { return await fn(); } finally { globalThis.document = old; }
+};
+const field = (tag, type, extra = {}) => ({tagName: tag, type, value: "", defaultValue: "",
+  closest: s => s === "#stats-savings" ? {} : null, ...extra});
+
+test("only typing fields in the savings panel block a refresh", async () => {
+  const { savingsEditing } = await loadSavings();
+  assert.equal(await withActive(field("INPUT", "number"), savingsEditing), true);
+  assert.equal(await withActive(field("INPUT", "date"), savingsEditing), true);
+  assert.equal(await withActive(field("INPUT", "checkbox"), savingsEditing), false);
+  assert.equal(await withActive(field("SELECT", "select-one"), savingsEditing), false);
+  assert.equal(await withActive(field("BUTTON", "submit"), savingsEditing), false);
+  assert.equal(await withActive(field("INPUT", "checkbox", {value: "on", defaultValue: ""}), savingsEditing), true);
+  assert.equal(await withActive(field("INPUT", "number", {closest: () => null}), savingsEditing), false);
+  assert.equal(await withActive(null, savingsEditing), false);
+});

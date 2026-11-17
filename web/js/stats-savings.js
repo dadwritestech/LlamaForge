@@ -134,8 +134,14 @@ export const savingsHtml = () => renderSavings(payload, {open: settingsOpen});
 
 // True while the user is working inside the panel's settings: the Stats tab
 // skips its silent refresh then, because it would replace the inputs mid-edit.
-export const savingsEditing = () =>
-  !!document.activeElement?.closest?.("#stats-savings .sv-settings");
+const TYPING = new Set(["text", "number", "date", "search", "email", "url", "tel", "password"]);
+export function savingsEditing() {
+  const a = document.activeElement;
+  if (!a || !a.closest || !a.closest("#stats-savings")) return false;
+  if (a.tagName === "TEXTAREA") return true;
+  if (a.tagName !== "INPUT") return false;       // select/button/checkbox: refocused after render
+  return TYPING.has(a.type || "text") || a.value !== a.defaultValue;
+}
 
 function focusKey(el) {
   for (const a of el.attributes) if (a.name.startsWith("data-sv-")) return `[${a.name}="${CSS.escape(a.value)}"]`;
@@ -148,10 +154,14 @@ export async function loadSavings() {
   const p = await api("/api/prices?window=" + encodeURIComponent(windowSel)).catch(() => null);
   if (mine !== request || !$("#stats-savings")) return;
   payload = p && !p.error ? p : null;
+  const slot = $("#stats-savings");
   const active = document.activeElement;
   const key = active && active.closest("#stats-savings") ? focusKey(active) : "";
-  setHTML($("#stats-savings"), savingsHtml());
-  if (key) $("#stats-savings " + key)?.focus({preventScroll: true});
+  // a field being typed into keeps its drawer: re-render around it, not over it
+  const drawer = savingsEditing() ? slot.querySelector(".sv-settings") : null;
+  setHTML(slot, savingsHtml());
+  if (drawer) { slot.querySelector(".sv-settings")?.replaceWith(drawer); active.focus?.({preventScroll: true}); }
+  else if (key) $("#stats-savings " + key)?.focus({preventScroll: true});
 }
 
 async function save(body) {

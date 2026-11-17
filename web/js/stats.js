@@ -163,6 +163,7 @@ export async function loadStats(silent) {
   refreshStatsVram();
   const s = await api("/api/stats").catch(() => null);
   if (request !== statsRequest) return;
+  if (silent && savingsEditing()) return;       // focus moved into a field while we waited
   // fetch() doesn't reject on HTTP errors, so a 404/500 arrives as a parsed
   // error body, not an exception - guard on shape, not just the catch.
   if (!s || s.error || !Array.isArray(s.per_model)) {
@@ -180,6 +181,10 @@ export async function loadStats(silent) {
   const restoreDetailsFocus = !!oldSummary && document.activeElement === oldSummary;
   const detailsOpen = !!$(".token-scale-details", v)?.open;
   const batchPyOpen = !!$(".batch-py", v)?.open;
+  // loadSavings owns #stats-savings: a silent refresh keeps the live node (and
+  // its focus, open drawer and half-typed fields) instead of rebuilding it.
+  const keep = silent ? $("#stats-savings", v) : null;
+  const keepFocus = keep?.contains?.(document.activeElement) ? document.activeElement : null;
   setHTML(v, `
     <div class="stats-body${silent ? "" : " intro"}">
     ${renderTokenScale(t.generated, fact, detailsOpen)}
@@ -237,6 +242,10 @@ export async function loadStats(silent) {
       :`<div class="note">No models have logged usage yet.</div>`}
     </div>
     ${batchesCached(batchPyOpen)}</div>`);
+  if (keep) {
+    $("#stats-savings", v)?.replaceWith(keep);
+    keepFocus?.focus?.({preventScroll: true});
+  }
   refreshBatches();
   loadSavings();
   if (!silent) countUp(v);
