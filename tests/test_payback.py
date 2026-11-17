@@ -92,8 +92,17 @@ class BuildTest(unittest.TestCase):
         days = [day(f"2026-11-{d:02d}") for d in range(1, 11)]       # 10 days * $60 = $600... paid off
         out = payback.build({"paid": {"A": 1200.0}}, MODEL, ledger(days), TODAY)
         self.assertAlmostEqual(out["net"], 600.0)
-        # last-30-day rate = 600 / 30 = $20/day; remaining 600 -> 30 days
-        self.assertEqual(out["eta_days"], 30)
+        # ledger starts 11-01, so 17 days elapsed: 600 / 17 per day; remaining 600 -> 17 days
+        self.assertEqual(out["eta_days"], 17)
+
+    def test_eta_not_diluted_over_days_that_never_existed(self):
+        cheap = {"vendor": "acme", "id": "c", "label": "C", "tier": "flagship",
+                 "history": [{"from": "2026-01-01", "in_per_m": 1.0, "out_per_m": 1.0}]}
+        # 10M tokens over 3 days = $10, bought 5 days ago: 5 elapsed days -> $2/day
+        days = [{"date": f"2026-11-{d}", "prompt": 2_000_000, "generated": 1_333_334}
+                for d in (13, 14, 15)]
+        out = payback.build({"paid": {"A": 1000.0}, "since": "2026-11-12"}, cheap, ledger(days), TODAY)
+        self.assertEqual(out["eta_days"], 495)          # the old /30 gave ~2970
 
     def test_no_recent_activity_gives_no_eta(self):
         out = payback.build({"paid": {"A": 1000.0}}, MODEL, ledger([day("2026-01-05")]), TODAY)

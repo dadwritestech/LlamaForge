@@ -94,8 +94,14 @@ def build(pb, model, ledger, today):
                 break
 
     cutoff = (today - timedelta(days=29)).isoformat()
+    recent_days = [dt for dt, _ in series if dt >= cutoff]
     recent = sum(n for dt, n in series if dt >= cutoff)
-    rate = recent / 30.0
+    # a young ledger must not be diluted over 30 days it never had
+    start = min(recent_days) if recent_days else cutoff
+    if since and since > start:
+        start = since
+    elapsed = (today - date.fromisoformat(start)).days + 1
+    rate = recent / float(max(1, min(30, elapsed)))
     eta = None
     if net < paid and rate > 0:
         eta = int(math.ceil((paid - net) / rate))
