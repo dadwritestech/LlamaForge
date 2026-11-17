@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+let serial = 0;
+async function loadSavings() {
+  const core = await readFile(new URL("../web/js/core.js", import.meta.url), "utf8");
+  const coreUrl = `data:text/javascript;base64,${Buffer.from(core).toString("base64")}`;
+  const src = (await readFile(new URL("../web/js/stats-savings.js", import.meta.url), "utf8"))
+    .replace('"./core.js"', `"${coreUrl}"`);
+  return import(`data:text/javascript;base64,${Buffer.from(src).toString("base64")}#${++serial}`);
+}
+
+const chip = (id, label, tier, usd, extra = {}) => ({id, vendor: "acme", label, tier, usd, approx: false, ...extra});
+const payload = (over = {}) => ({
+  window: "all", updated: "2026-11-12", source: "cached", checked_at: 1, refresh_enabled: false,
+  stale: false, totals: {prompt: 2_000_000, generated: 1_000_000},
+  headline: chip("acme-big", "Acme Big", "flagship", 412.6),
+  chips: [chip("acme-big", "Acme Big", "flagship", 412.6), chip("acme-mini", "Acme Mini", "budget", 12.5)],
+  models: [{id: "acme-big", vendor: "acme", label: "Acme Big", tier: "flagship"},
+           {id: "acme-mini", vendor: "acme", label: "Acme Mini", tier: "budget"}],
+  plans: [], settings: {headline: "", baselines: {}, hidden: []},
+  payback_settings: {}, gpu_names: [], payback: null, ...over,
+});
+
+test("fmtUsd reads like money", async () => {
+  const { fmtUsd } = await loadSavings();
+  assert.equal(fmtUsd(0), "$0.00");
+  assert.equal(fmtUsd(0.004), "<$0.01");
+  assert.equal(fmtUsd(12.5), "$12.50");
+  assert.equal(fmtUsd(412.6), "$412.60");
+  assert.equal(fmtUsd(1234.56), "$1,235");
+  assert.equal(fmtUsd(-3), "$0.00");
+  assert.equal(fmtUsd(NaN), "$0.00");
+});
+
+test("renders the headline, chips, window switch and footer", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload());
+  assert.match(html, /CLOUD COST EQUIVALENT/);
+  assert.match(html, /≈ <b>\$412\.60<\/b> NOT SPENT/);
+  assert.match(html, /vs Acme Big/);
+  assert.match(html, /sv-chip hi[^>]*>[\s\S]*Acme Big[\s\S]*\$412\.60/);
+  assert.match(html, /sv-chip lo[^>]*>[\s\S]*Acme Mini[\s\S]*\$12\.50/);
+  assert.match(html, /data-sv-window="today"/);
+  assert.match(html, /class="chip on" data-sv-window="all"/);
+  assert.match(html, /PRICES FINEPRINT 2026-11-12/);
+  assert.match(html, /data-sv-refresh/);
+  assert.match(html, /data-sv-auto>/);                 // unchecked
+  assert.match(html, /ESTIMATE/);
+});
+
+test("bundled source and the opt-in box state are shown", async () => {
+  const { renderSavings } = await loadSavings();
+  const html = renderSavings(payload({source: "bundled", refresh_enabled: true}));
+  assert.match(html, /PRICES BUNDLED/);
+  assert.match(html, /data-sv-auto checked>/);
+});
+
+test("model labels from the feed are escaped", async () => {
+  const { renderSavings } = await loadSavings();
+  const evil = `<img src=x onerror=alert(1)>`;
+  const html = renderSavings(payload({
+    headline: chip("a", evil, "flagship", 1),
+    chips: [chip("a", evil, "flagship", 1)], updated: evil}));
+  assert.ok(!html.includes("<img"), "raw tag leaked");
+  assert.match(html, /&lt;img/);
+});
+
+test("an unusable payload renders nothing", async () => {
+  const { renderSavings } = await loadSavings();
+  assert.equal(renderSavings(null), "");
+  assert.equal(renderSavings({error: "boom"}), "");
+  assert.equal(renderSavings(payload({headline: null})), "");
+});
