@@ -55,6 +55,11 @@ class PricesRoutes(unittest.TestCase):
             _, out = self.routes.get_prices(self.routes.Req(qs={"window": "all"}))
         self.assertAlmostEqual(out["headline"]["usd"], 60.0 + 6.0)    # old price, then the cut
 
+    def test_settings_body_must_be_an_object(self):
+        with self.assertRaises(self.routes.ApiError) as cm:
+            self.routes.post_prices_settings(self.routes.Req(body=["price_refresh"]))
+        self.assertEqual(cm.exception.status, 400)
+
     def test_get_prices_starts_a_refresh_only_when_due(self):
         with mock.patch.object(prices, "refresh_async") as ra:
             self.routes.get_prices(self.routes.Req())

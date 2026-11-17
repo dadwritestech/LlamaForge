@@ -1,5 +1,6 @@
 import conftest_paths  # noqa: F401
 import json, os, unittest
+from unittest import mock
 
 import prices
 
@@ -278,6 +279,21 @@ class RefreshTest(TempEnv):
         ok, msg = prices.refresh(self.fetch_of(doc(updated="2026-10-01")))
         self.assertFalse(ok)
         self.assertIn("older", msg)
+
+    def test_future_dated_feed_is_refused(self):
+        ok, msg = prices.refresh(self.fetch_of(doc(updated="2099-01-01")))
+        self.assertFalse(ok)
+        self.assertIn("future", msg)
+        self.assertFalse(os.path.exists(prices.CACHE))
+
+    def test_unloadable_current_table_is_reported_not_raised(self):
+        with mock.patch.object(prices, "load", side_effect=RuntimeError("table missing")):
+            ok, msg = prices.refresh(self.fetch_of(doc(updated="2026-11-12")))
+        self.assertEqual((ok, msg), (False, "table missing"))
+
+    def test_non_dict_settings_body_is_rejected(self):
+        for bad in ([1], "x", 5):
+            self.assertEqual(prices.clean_settings(bad), ({}, ["body"]))
 
     def test_network_error_is_reported_and_stamped(self):
         def boom(url):

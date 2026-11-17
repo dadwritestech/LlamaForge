@@ -284,7 +284,12 @@ def refresh(fetch=_http_fetch, now=time.time):
         why = validate(doc)
         if why:
             return False, "price feed rejected: " + why
-        cur, _ = load()
+        if date.fromisoformat(doc["updated"]) > date.today() + timedelta(days=2):
+            return False, "the price feed is dated in the future"
+        try:
+            cur, _ = load()
+        except RuntimeError as e:
+            return False, str(e)
         if doc["updated"] < cur["updated"]:
             return False, "the price feed is older than the table in use"
         atomicio.write_json(CACHE, doc)
@@ -331,6 +336,8 @@ _SETTINGS = {
 def clean_settings(body):
     """(accepted, rejected_keys). Unknown or ill-typed keys are named, not dropped."""
     ok, bad = {}, []
+    if body is not None and not isinstance(body, dict):
+        return {}, ["body"]
     for k, v in (body or {}).items():
         check = _SETTINGS.get(k)
         if check is None or not check(v):
