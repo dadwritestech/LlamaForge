@@ -9,6 +9,10 @@ gets built next.
 
 Released:
 
+- **Cloud cost equivalent & GPU payback meter**: Stats compares local token usage
+  against cloud API list prices (bundled seed with opt-in Fineprint feed
+  refresh) and tracks optional, local-only GPU break-even progress after power
+  cost. (v0.20.0)
 - **Auto-Forge** (NVIDIA): measures placements, KV cache types and speculative
   drafters for one model in a sandbox, checks drafters token for token, and
   applies the fastest setup to `models.ini` with Undo. Plus one-click Claude Code

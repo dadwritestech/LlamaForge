@@ -8,6 +8,12 @@ order: 1
 
 This page summarizes the most recent additions to LlamaForge. Each entry links to the full reference for that capability. For the longer-term direction, see the project's `ROADMAP.md`.
 
+## v0.20.0: Cloud cost equivalent, GPU payback meter, and knob/slot fixes
+
+- **Cloud cost equivalent ([Stats](stats.md)).** See what your local prompt and generated tokens would have cost on cloud APIs across **TODAY**, **7D**, **30D**, and **ALL** windows, plus how many months of a cloud subscription that matches. Prices come from a bundled seed table offline; **Update** / **Auto-update weekly** are opt-in and fetch only Fineprint's static `prices.json` (nothing leaves your machine). Pick a headline model, filter vendors or tiers, and collapse the strip to a single summary line.
+- **GPU payback meter ([Stats](stats.md)).** Optional, local-only inputs for what you paid per GPU, purchase date, and electricity price (`$/kWh`) show percent earned back, break-even ETA, and net savings after power draw.
+- **X-ray, knob, and slot fixes.** **Fit my VRAM** now counts the KV cache at your chosen context; boolean `no-*` switches (`no-mmproj`, `no-webui`, and friends) display and save with the right polarity; applying presets replaces contradictory opposite-polarity keys; and slot placement counts `--spec-draft-model` draft models and respects every projector switch spelling (`mmproj-auto`, `no-mmproj`, `no-mmproj-auto`).
+
 ## v0.19.0: See inside a model, talk to it, and leave it running
 
 Everything from the v0.18 line in one release, plus start at login on Windows. The short version:
