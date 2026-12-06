@@ -6,6 +6,9 @@ import { $, esc, setHTML, api, toast } from "./core.js";
 
 const WINDOWS = [["today", "TODAY"], ["7d", "7D"], ["30d", "30D"], ["all", "ALL"]];
 let windowSel = "all", payload = null, settingsOpen = false, request = 0;
+const KEY = "lf_sv_collapsed";
+let collapsed = false;
+try { collapsed = localStorage.getItem(KEY) === "1"; } catch {}
 
 export function fmtUsd(n) {
   const v = Number(n);
@@ -15,15 +18,17 @@ export function fmtUsd(n) {
   return "$" + v.toFixed(2);
 }
 
-function svHead(p) {
+function svHead(p, ui = {}) {
   const wins = WINDOWS.map(([k, l]) =>
     `<button class="chip${p.window === k ? " on" : ""}" data-sv-window="${esc(k)}">${l}</button>`).join("");
   const h = p.headline;
+  const shut = !!ui.collapsed;
   return `<div class="sv-head">
+    <button class="sv-tog" data-sv-collapse aria-expanded="${shut ? "false" : "true"}" aria-label="${shut ? "Expand" : "Collapse"} cloud cost panel" title="${shut ? "Expand" : "Collapse"}">${shut ? "&#9656;" : "&#9662;"}</button>
     <span class="sv-label">CLOUD COST EQUIVALENT //</span>
     <span class="sv-total">≈ <b>${esc(fmtUsd(h.usd))}</b> NOT SPENT</span>
     <span class="sv-vs" title="Headline price: ${esc(h.label)}">vs ${esc(h.label)}</span>
-    <span class="sv-wins">${wins}</span>
+    ${shut ? "" : `<span class="sv-wins">${wins}</span>`}
   </div>`;
 }
 
@@ -121,8 +126,9 @@ function svPaybackSettings(p) {
 
 export function renderSavings(p, ui = {}) {
   if (!p || p.error || !Array.isArray(p.chips) || !p.headline) return "";
+  if (ui.collapsed) return `<div class="sv sv-shut">${svHead(p, ui)}</div>`;
   return `<div class="sv">
-    ${svHead(p)}
+    ${svHead(p, ui)}
     <div class="sv-chips">${svChips(p)}</div>
     ${svFoot(p)}
     ${svPayback(p)}
@@ -130,7 +136,7 @@ export function renderSavings(p, ui = {}) {
   </div>`;
 }
 
-export const savingsHtml = () => renderSavings(payload, {open: settingsOpen});
+export const savingsHtml = () => renderSavings(payload, {open: settingsOpen, collapsed});
 
 // True while the user is working inside the panel's settings: the Stats tab
 // skips its silent refresh then, because it would replace the inputs mid-edit.
@@ -173,6 +179,13 @@ async function save(body) {
 // Wired once by delegation: the Stats view is fully re-rendered on every load.
 export function initSavings(view) {
   view.addEventListener("click", async e => {
+    if (e.target.closest("[data-sv-collapse]")) {
+      collapsed = !collapsed;
+      try { localStorage.setItem(KEY, collapsed ? "1" : "0"); } catch {}
+      setHTML($("#stats-savings"), savingsHtml());
+      $("#stats-savings [data-sv-collapse]")?.focus({preventScroll: true});
+      return;
+    }
     const w = e.target.closest("[data-sv-window]");
     if (w) { windowSel = w.dataset.svWindow; await loadSavings(); return; }
     if (e.target.closest("[data-sv-refresh]")) {

@@ -201,3 +201,14 @@ test("paid off without a known date shows no dangling separator", async () => {
   assert.match(html, /PAID OFF · \$5\.00 AHEAD/);
   assert.ok(!/PAID OFF  /.test(html));
 });
+
+test("collapsed keeps the headline and drops the body", async () => {
+  const { renderSavings } = await loadSavings();
+  const shut = renderSavings(payload(), {collapsed: true});
+  assert.match(shut, /NOT SPENT/);
+  assert.match(shut, /aria-expanded="false"/);
+  assert.doesNotMatch(shut, /sv-chips|sv-foot|sv-settings|data-sv-window/);
+  const open = renderSavings(payload(), {collapsed: false});
+  assert.match(open, /aria-expanded="true"/);
+  assert.match(open, /sv-chips/);
+});
