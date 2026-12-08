@@ -120,7 +120,7 @@ class Legacy(unittest.TestCase):
         self.assertEqual([t["name"] for t in tools], [
             "status", "list_models", "load_model", "unload_model", "fit_check", "stats",
             "diagnose", "search_models", "list_files", "download_model",
-            "download_progress", "ask", "pi_run", "forge_start", "forge_status",
+            "download_progress", "ask", "pi_run", "parmanu_run", "forge_start", "forge_status",
             "forge_apply", "forge_undo"])
         for t in tools:
             self.assertEqual(t["inputSchema"]["type"], "object", t["name"])
@@ -539,6 +539,102 @@ class PiRun(unittest.TestCase):
         prog = [n["params"]["progress"] for n in notes]
         self.assertEqual(prog, sorted(set(prog)))   # strictly increasing
         self.assertIn("read", " ".join(n["params"].get("message", "") for n in notes))
+
+
+class ParmanuRun(unittest.TestCase):
+    """parmanu_run: loads a named model for the run and unloads it after."""
+
+    def fake(self, result=None, log=None):
+        self.kw = {}
+        self.log = log if log is not None else []
+
+        def runner(**kw):
+            self.kw = kw
+            self.log.append("run")
+            out = {"ok": True, "finished": True, "text": "Done.", "error": "", "model": kw["model"],
+                   "endpoint": kw["endpoint"], "cwd": kw["cwd"], "run_id": "r-1", "exit_code": 0,
+                   "elapsed_s": 3.0, "timed_out": False, "cancelled": False}
+            out.update(result or {})
+            return out
+        return runner
+
+    def srv(self, runner=None, routes=None, **kw):
+        found = lambda *a, **k: ["anu"]
+        self._orig = M.parmanurun.locate
+        M.parmanurun.locate = found
+        self.addCleanup(setattr, M.parmanurun, "locate", self._orig)
+        return make(routes, parmanu_runner=runner or self.fake(), **kw)
+
+    def test_runs_on_a_loaded_model_and_never_unloads_it(self):
+        srv, panel, _ = self.srv(cfg=lambda: dict(CFG, parmanu_bin="/x/anu"))
+        r = call(srv, "parmanu_run", {"task": "fix it", "cwd": "D:/proj", "timeout_s": 300})
+        self.assertFalse(r["result"]["isError"], text_of(r))
+        self.assertEqual(r["result"]["content"][0]["text"], "Done.")
+        kw = self.kw
+        self.assertEqual((kw["task"], kw["model"], kw["endpoint"], kw["cwd"], kw["timeout"], kw["parmanu_bin"]),
+                         ("fix it", "small-9b", "http://127.0.0.1:8080", "D:/proj", 300, "/x/anu"))
+        self.assertNotIn("key", kw)                       # the key never goes through here
+        self.assertTrue(kw["config_path"].endswith("config.json"))
+        self.assertFalse(r["result"]["structuredContent"]["loaded_for_run"])
+        self.assertFalse([c for c in panel.calls if c[1] == "/api/models/unload"])
+
+    def test_loads_a_cold_model_then_unloads_it(self):
+        log = []
+        up = copy.deepcopy(STATE)
+        up["models"][2].update(status="loaded", endpoint="http://127.0.0.1:8081", eff_ctx="8192")
+        def state(_):
+            return up if "load" in log else STATE
+        routes = {("GET", "/api/state"): state,
+                  ("POST", "/api/models/load"): lambda b: log.append("load") or {"ok": True},
+                  ("POST", "/api/models/unload"): lambda b: log.append("unload") or {"ok": True}}
+        srv, panel, _ = self.srv(runner=self.fake(log=log), routes=routes)
+        r = call(srv, "parmanu_run", {"task": "t", "model": "cold-4b"})
+        self.assertFalse(r["result"]["isError"], text_of(r))
+        self.assertEqual(log, ["load", "run", "unload"])
+        self.assertEqual(self.kw["endpoint"], "http://127.0.0.1:8081")
+        self.assertTrue(r["result"]["structuredContent"]["loaded_for_run"])
+
+    def test_unloads_even_when_the_run_raises(self):
+        log = []
+        up = copy.deepcopy(STATE)
+        up["models"][2].update(status="loaded", endpoint="http://127.0.0.1:8081")
+        def state(_):
+            return up if "load" in log else STATE
+
+        def boom(**kw):
+            raise RuntimeError("boom")
+        routes = {("GET", "/api/state"): state,
+                  ("POST", "/api/models/load"): lambda b: log.append("load") or {"ok": True},
+                  ("POST", "/api/models/unload"): lambda b: log.append("unload") or {"ok": True}}
+        srv, _, _ = self.srv(runner=boom, routes=routes)
+        call(srv, "parmanu_run", {"task": "t", "model": "cold-4b"})
+        self.assertEqual(log, ["load", "unload"])
+
+    def test_not_installed_fails_before_loading_anything(self):
+        srv, panel, _ = make()
+        orig = M.parmanurun.locate
+        M.parmanurun.locate = lambda *a, **k: None
+        self.addCleanup(setattr, M.parmanurun, "locate", orig)
+        r = call(srv, "parmanu_run", {"task": "t", "model": "cold-4b"})
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("npm i -g parmanu", text_of(r))
+        self.assertFalse([c for c in panel.calls if c[1] == "/api/models/load"])
+
+    def test_unverified_finish_is_an_answer_with_a_note(self):
+        srv, _, _ = self.srv(runner=self.fake({"ok": False, "finished": True, "exit_code": 1,
+                                               "error": "parmanu finished but could not verify its work (exit 1)"}))
+        r = call(srv, "parmanu_run", {"task": "t"})
+        self.assertFalse(r["result"]["isError"])
+        self.assertIn("could not verify", text_of(r))
+        self.assertIn("Done.", text_of(r))
+
+    def test_failure_keeps_partial_output(self):
+        srv, _, _ = self.srv(runner=self.fake({"ok": False, "finished": False, "text": "half",
+                                               "error": "parmanu hit the 60s timeout", "timed_out": True}))
+        r = call(srv, "parmanu_run", {"task": "t"})
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("timeout", text_of(r))
+        self.assertIn("half", text_of(r))
 
 
 class Threads(unittest.TestCase):

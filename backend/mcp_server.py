@@ -28,6 +28,7 @@ import urllib.request
 
 import config
 import network_policy
+import parmanurun
 import pirun
 import version
 
@@ -55,6 +56,8 @@ INSTRUCTIONS = (
     "loaded local model in a directory you choose: use it to offload grunt work "
     "(summaries, boilerplate, bulk edits, first-pass reviews) to local compute. "
     "Local models are smaller than you: give pi_run small, concrete, checkable tasks. "
+    "parmanu_run does the same with parmanu, a harness built for small local models "
+    "(it can run shell commands in the folder, and loads then unloads a model you name). "
     "forge_start runs Auto-Forge, which benchmarks setups of one model on these GPUs and "
     "finds the fastest; it unloads every model for the run, so ask the user first. "
     "forge_status follows it; forge_apply writes the winner only when the user agrees.")
@@ -277,10 +280,11 @@ class _Ctx:
 # ---------------------------------------------------------------- the server
 class Server:
     def __init__(self, panel=None, cfg=config.load, chat=http_chat, runner=pirun.run,
-                 send=None, threaded=True, poll_s=1.0):
+                 parmanu_runner=parmanurun.run, send=None, threaded=True, poll_s=1.0):
         self.cfg = cfg
         self.panel = panel or Panel(cfg)
         self.chat, self.runner = chat, runner
+        self.parmanu_runner = parmanu_runner
         self.send = send
         self.threaded, self.poll_s = threaded, poll_s
         self._inflight = {}
@@ -537,6 +541,25 @@ class Server:
                                          minimum=10, maximum=pirun.MAX_TIMEOUT)}, ["task"]),
              {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False},
              self.t_pi),
+            ("parmanu_run", "Run a task with parmanu", "Hand a whole task to parmanu - a "
+             "coding-agent harness for small local models (MIT, "
+             "https://github.com/dadwritestech/parmanu) - running on a model in LlamaForge. "
+             "It plans, runs your checks and works in cwd with full tools, including shell "
+             "commands. Blocks until it is done; returns its answer, run id and whether it "
+             "could verify its work. If model is named but not loaded, LlamaForge loads it as "
+             "a worker and unloads it afterwards (in single-model mode that replaces the "
+             "running model). Without model it uses a loaded one and leaves it loaded. Needs "
+             "parmanu installed: npm i -g parmanu.",
+             _schema({"task": _prop("string", "What parmanu should do. Self-contained: it sees "
+                                    "only this and the files in cwd."),
+                      "model": _prop("string", "A model id; loaded for the run if needed "
+                                     "(default: a loaded one)."),
+                      "cwd": _prop("string", "Directory parmanu works in (default: where this "
+                                   "MCP server was started)."),
+                      "timeout_s": _prop("integer", "Give up after this long (default 1800).",
+                                         minimum=60, maximum=parmanurun.MAX_TIMEOUT)}, ["task"]),
+             {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False},
+             self.t_parmanu),
             ("forge_start", "Auto-Forge a model", "Start Auto-Forge on an installed model: it "
              "benchmarks GPU placements, KV cache types and speculative drafters in a sandbox "
              "and finds the fastest setup measured on this machine. While it runs it unloads "
@@ -762,6 +785,38 @@ class Server:
             msg = f"pi_run failed: {r.get('error') or 'unknown error'}"
             return _Answer(msg + (f"\n\nPartial output:\n{text}" if text else ""), data, error=True)
         return _Answer(text or "(pi finished without a final message)", data)
+
+    def t_parmanu(self, a, ctx):
+        c = self.cfg()
+        bin_ = c.get("parmanu_bin") or ""
+        if not parmanurun.locate(bin_):      # fail before loading anything
+            raise ToolError(parmanurun.INSTALL_HINT)
+        mid, loaded_here = a.get("model"), False
+        if mid and not _is_up(find_row(self._state(), mid)):
+            self.t_load({"model": mid, "role": "worker"}, ctx)
+            loaded_here = True
+        try:
+            row = pick_model(self._state(), mid)
+            ctx.progress(f"parmanu is starting on {row['id']}")
+            r = self.parmanu_runner(task=a["task"], model=row["id"], endpoint=row["endpoint"],
+                                    cwd=a.get("cwd") or os.getcwd(),
+                                    timeout=a.get("timeout_s", parmanurun.DEFAULT_TIMEOUT),
+                                    cancel=ctx.cancel, progress=ctx.progress, parmanu_bin=bin_,
+                                    config_path=config.CONFIG)
+        finally:
+            if loaded_here:
+                try:
+                    self.t_unload({"model": mid}, ctx)
+                except ToolError:
+                    pass          # the run's own result matters more than a failed unload
+        data = {k: v for k, v in r.items() if k != "text"}
+        data["loaded_for_run"] = loaded_here
+        text = r.get("text") or ""
+        if r.get("finished"):    # it ran to the end; ok only says whether it verified
+            note = "" if r.get("ok") else "(parmanu could not verify its work)\n\n"
+            return _Answer(note + (text or "(parmanu finished without a final message)"), data)
+        msg = f"parmanu_run failed: {r.get('error') or 'unknown error'}"
+        return _Answer(msg + (f"\n\nPartial output:\n{text}" if text else ""), data, error=True)
 
     def t_forge_start(self, a, ctx):
         body = {"model": a["model"], "intent": a.get("intent", "coding"),

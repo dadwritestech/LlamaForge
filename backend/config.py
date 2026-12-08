@@ -52,6 +52,7 @@ DEFAULTS = {
     "ik_llama_cmake_flags": {},               # separate build flags for ik_llama
     "active_engine": "llamacpp",              # which binary the router uses: llamacpp | ikllama
     "auto_load_model": "",                    # model id to load automatically on launch ("" = none)
+    "parmanu_bin":   "",                       # parmanu `anu`: binary, .js launcher or package dir ("" = PATH)
     "pi_bin":        "",                       # pi coding agent: .js entry, package dir or binary ("" = PATH)
     "claude_bin":    "",                       # Claude Code CLI override ("" = PATH / usual install spots)
     "claude_recent_dirs": [],                  # folders recently opened with Claude Code, newest first

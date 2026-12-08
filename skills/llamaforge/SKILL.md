@@ -76,6 +76,11 @@ long files, boilerplate, bulk mechanical edits, first-pass reviews, test-data ge
 Local models are smaller than you. Give them small, concrete, checkable tasks, and check what
 comes back before you build on it.
 
+`parmanu_run` does the same with parmanu, a coding-agent harness built for small local models
+(it plans, runs checks, and can run shell commands in the folder). It needs parmanu installed
+(`npm i -g parmanu`). Name a `model` that isn't loaded and LlamaForge loads it for the run, then
+unloads it. The result says whether parmanu could verify its own work.
+
 ### Run Claude Code itself on a local model
 `GET /api/claude/check?model=<id>` says whether it can work (CLI found, context big enough).
 `POST /api/claude/launch` with `{"folder": "<abs path>", "model": "<id>"}` opens a terminal
