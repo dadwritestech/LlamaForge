@@ -746,14 +746,12 @@ from routes_batch import (  # noqa: E402
 
 
 # ---------- router calls and model lifecycle helpers ----------
-def _router_openai(oai_body, stream=False, base=None):
-    """POST the translated body to the router's OpenAI chat endpoint (or base,
-    a process slot's). Non-stream: returns (status, dict). Stream: returns
-    (status, response) where response is the open urllib object to iterate for
-    SSE lines."""
+def _post_openai(oai_body, stream=False, base=None, send_key=True):
+    """POST a body to an OpenAI chat endpoint (the router's, or `base`).
+    Non-stream: (status, dict). Stream: (status, open response to iterate)."""
     url = (base or router_base()) + "/v1/chat/completions"
     headers = {"Content-Type": "application/json"}
-    key = network_policy.effective_key(cfg())
+    key = network_policy.effective_key(cfg()) if send_key else ""
     if key:
         headers["Authorization"] = "Bearer " + key
     req = urllib.request.Request(url, data=json.dumps(oai_body).encode(),
@@ -779,6 +777,33 @@ def _router_openai(oai_body, stream=False, base=None):
             return e.code, {"error": str(e)}
     except Exception as e:
         return 599, {"error": str(e)}
+
+
+def _router_openai(oai_body, stream=False, base=None):
+    """The one place an OpenAI-shaped request picks its upstream: "npu:<tag>"
+    models go to the FastFlowLM server (loopback, no router key); everything
+    else to the router, or `base` (a process slot's). Callers — /v1/chat/
+    completions, the Anthropic shim, both stream paths — are unchanged."""
+    model = oai_body.get("model") if isinstance(oai_body, dict) else None
+    if not npu_proxy.is_npu(model):
+        return _post_openai(oai_body, stream, base)
+    if not npu_mgr().is_ready(model):
+        return 503, {"error": {"message": f"NPU model {model} is not loaded; load it first",
+                               "type": "service_unavailable"}}
+    npu_base, fwd = npu_proxy.target(cfg(), oai_body)
+    status, out = _post_openai(fwd, stream, npu_base, send_key=False)
+    if status >= 400:
+        return status, out
+    record = stats.TRACKER.record_usage
+    if stream:
+        return status, npu_proxy.StreamRewriter(out, model, record)
+    usage = npu_proxy.usage_of(out)
+    if usage:
+        try:
+            record(model, *usage)
+        except Exception:
+            pass
+    return status, npu_proxy.rewrite_json(out, model)
 
 
 def _apply_knobs_and_reload(mid, clean):

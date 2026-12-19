@@ -4,12 +4,14 @@ Split out of routes.py. Shared state and helpers stay there and are reached
 as R.<name> at call time, so a test patching routes.<name> still reaches this
 code; routes.py re-imports every handler here for its route tables.
 """
-import anthropic_shim, wiki
+import anthropic_shim, npu_proxy, wiki
 
 import routes as R
 
 
 def _resolve_anthropic_model(requested):
+    if npu_proxy.is_npu(requested):
+        return requested
     ids = {m.get("id") for m in R.model_state().get("models", [])}
     if requested in ids:
         return requested
