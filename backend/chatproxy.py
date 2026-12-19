@@ -17,7 +17,8 @@ the panel either:
   the chat.
 """
 import json, urllib.error, urllib.parse, urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from osplat import ThreadingHTTPServer  # skips the reverse-DNS lookup on bind
 
 import desktopmode
 import network_policy

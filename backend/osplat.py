@@ -6,6 +6,7 @@ sys.platform checks around. All parsers are pure functions over text so they
 are unit-testable on any OS. Pure stdlib.
 """
 import os, re, subprocess, sys
+import http.server, socketserver
 
 IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
@@ -32,6 +33,18 @@ def run_text(cmd, timeout=10):
     except Exception:
         return ""
 
+
+
+class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    """http.server's server_bind() resolves socket.getfqdn(host), a reverse-DNS
+    lookup that can stall startup 30 s+ (macOS runners hung on it). Nothing
+    here reads server_name, so record the bound host as-is instead."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 # ---------- Linux: /proc/cpuinfo ----------
 

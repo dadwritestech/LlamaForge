@@ -24,7 +24,8 @@ of it, and the dialog offers that https://<name>.ts.net link when this PC is on
 a tailnet.
 """
 import hmac, ipaddress, json, os, re, secrets, shutil, socket, subprocess, threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from osplat import ThreadingHTTPServer  # skips the reverse-DNS lookup on bind
 
 import chatproxy
 

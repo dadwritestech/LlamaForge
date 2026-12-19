@@ -15,7 +15,8 @@ import paths
 paths.set_from_argv(sys.argv)   # --data-dir must land before config/routes compute their paths
 import desktopmode
 import json, socket, threading, time, urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from osplat import ThreadingHTTPServer  # skips the reverse-DNS lookup on bind
 
 import config, wiki, anthropic_shim, chatproxy, slotkeep
 import routes
