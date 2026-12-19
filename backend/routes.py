@@ -18,6 +18,7 @@ content_type. Raising ApiError(status, message) produces {"error": message}.
 Streaming responses (the Anthropic and OpenAI SSE proxies) are not in these
 tables: they write to the socket themselves and stay in server.py.
 """
+import paths
 from datetime import date
 import contextlib, json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error, urllib.parse
 
@@ -34,13 +35,14 @@ import base64
 from builder import BuildManager
 from embers import panel as embers_panel
 import forge_panel
+import desktopmode
 
 # vLLM is managed through WSL2, so the whole vLLM surface is Windows-only.
 VLLM_SUPPORTED = osplat.IS_WIN
 
 ROOT    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB     = os.path.join(ROOT, "web")
-LOGDIR  = os.path.join(ROOT, "logs")
+LOGDIR  = paths.data("logs")
 # Each engine records the binary its own build produced (see _record_server_bin).
 # Resolved at call time, so the helper can live further down with its siblings.
 BUILDER_LLAMA   = BuildManager(LOGDIR, "build",
@@ -174,13 +176,13 @@ def download_dir():
     c = cfg()
     if c.get("model_dirs"):
         return os.path.join(c["model_dirs"][0], "LlamaForge-downloads")
-    return os.path.join(ROOT, "models")
+    return paths.data("models")
 
 
 def _agent_endpoint(agent):
     c = cfg()
     if agent == "claude-code":
-        return f"http://127.0.0.1:{c['panel_port']}"   # shim binds localhost only
+        return f"http://127.0.0.1:{desktopmode.port(c, 'panel_port', 8090)}"   # shim binds localhost only
     host = router_ctl.lan_ip() if c.get("router_host", "127.0.0.1") != "127.0.0.1" else "127.0.0.1"
     return f"http://{host}:{c['router_port']}/v1"
 
@@ -188,9 +190,9 @@ def _agent_endpoint(agent):
 def _agent_endpoint_for(agent, inject, c=None):
     c = c or cfg()
     if agent == "claude-code":
-        return f"http://127.0.0.1:{c['panel_port']}"
+        return f"http://127.0.0.1:{desktopmode.port(c, 'panel_port', 8090)}"
     if inject:
-        return f"http://127.0.0.1:{c['panel_port']}/v1"
+        return f"http://127.0.0.1:{desktopmode.port(c, 'panel_port', 8090)}/v1"
     return _llama_client_endpoint(c) + "/v1"
 
 
@@ -922,7 +924,7 @@ def get_state(req):
     s["vllm_supported"] = VLLM_SUPPORTED
     s["backends"] = [b.name for b in REGISTRY.enabled()]
     s["active_engine"] = c.get("active_engine", "llamacpp")
-    s["chat_port"] = c.get("chat_port", 8091)
+    s["chat_port"] = desktopmode.port(c, "chat_port", 8091)
     s["config_error"] = config.LOAD_ERROR
     s["version"] = version.VERSION
     s["slots"] = _slots_state(c)
@@ -1302,11 +1304,16 @@ def get_feed(req):
     except Exception as e:
         out["app"] = {"installed": installed, "available": False, "error": str(e)}
     out["app"]["managed"] = installed is not None
+    if desktopmode.ACTIVE:      # the desktop app updates itself; hide the in-panel updater
+        out["app"]["managed"] = False
+        out["app"]["managed_by"] = "desktop"
     out["app"]["job"] = APP_UPDATE.progress()
     return 200, out
 
 
 def post_app_update(req):
+    if desktopmode.ACTIVE:
+        return 200, {"ok": False, "error": "the desktop app updates itself"}
     tag = (req.body or {}).get("tag", "")
     if not APP_UPDATE.start(tag):
         return 200, {"ok": False, "error": "an update is already running"}
@@ -3019,7 +3026,7 @@ def post_wiki_export(req):
 # ============================================================ prebuilt engine
 # Official ggml-org binaries: the no-compiler path (see prebuilt.py).
 
-ENGINES_DIR = os.path.join(ROOT, "engines", "llama.cpp")
+ENGINES_DIR = paths.data("engines", "llama.cpp")
 
 
 def _activate_prebuilt(sbin):
@@ -3040,7 +3047,7 @@ def _activate_prebuilt(sbin):
         return ok, err
 
 
-PREBUILT = prebuilt.Installer(ROOT, LOGDIR, on_installed=_activate_prebuilt)
+PREBUILT = prebuilt.Installer(paths.data_root(), LOGDIR, on_installed=_activate_prebuilt)
 def _protected_installs():
     """Install dirs pruning must keep: the ones a launch profile or a model pins."""
     installs = prebuilt.list_installs(ENGINES_DIR)
@@ -3143,7 +3150,7 @@ def post_engine_prebuilt_use(req):
 # ============================================================ try a llama.cpp PR
 # Build ggml-org/llama.cpp PR #N into ENGINES_DIR as a pin target (see prtry.py).
 
-PRTRY = prtry.PrBuilder(ENGINES_DIR, os.path.join(ROOT, "engines", "prwork"), LOGDIR)
+PRTRY = prtry.PrBuilder(ENGINES_DIR, paths.data("engines", "prwork"), LOGDIR)
 
 
 def _pr_installs():
@@ -3648,7 +3655,7 @@ POST_ROUTES = {
 # Built last: backends.Registry captures this module as its dependency bundle,
 # so every helper it reaches for must already be defined.
 REGISTRY = backends.Registry(sys.modules[__name__])
-SLOTS = slotctl.SlotManager(sys.modules[__name__], os.path.join(ROOT, "footprints.json"))
+SLOTS = slotctl.SlotManager(sys.modules[__name__], paths.data("footprints.json"))
 # Models pinned to another build, each in its own llama-server. Adopting the
 # ones a previous panel left running is server.main()'s job (PROCS.reconcile()).
 PROCS = slotproc.Manager(LOGDIR)
@@ -4324,7 +4331,7 @@ POST_ROUTES["/api/proving/schedule"] = post_proving_schedule
 # ---------------------------------------------------------------- local Batch API
 # OpenAI's /v1/files + /v1/batches, run against the router one request at a time
 # (see batchrun). Same auth as /v1/chat/completions. Nothing records who asked.
-BATCH_DIR = os.path.join(ROOT, "batches")
+BATCH_DIR = paths.data("batches")
 
 
 def _batch_busy():

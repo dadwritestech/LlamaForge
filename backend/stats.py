@@ -9,13 +9,14 @@ plus the bare `/metrics` of every process slot (a model pinned to another build
 runs in its own llama-server, outside the router), and persists per-model +
 daily totals to stats.json. Live numbers are reported per model too. Pure stdlib.
 """
+import paths
 import json, os, re, threading, time, urllib.request, urllib.parse
 from datetime import date
 
 import atomicio, config, network_policy, osplat
 
 ROOT       = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATS_FILE = os.path.join(ROOT, "stats.json")
+STATS_FILE = paths.data("stats.json")
 
 # Prometheus metric names from `llama-server --metrics`. Centralized so a future
 # llama.cpp rename is a one-line fix; any missing metric degrades to 0.

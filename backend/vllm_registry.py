@@ -9,12 +9,13 @@ which treats every section as a GGUF preset. Shape:
 Model id defaults to the HF repo id (org/name), which is also the name vLLM
 reports on its OpenAI API. Pure stdlib.
 """
+import paths
 import json, os, threading
 
 import atomicio
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_PATH = os.path.join(ROOT, "vllm_models.json")
+DEFAULT_PATH = paths.data("vllm_models.json")
 
 # Same reasoning as config.py: upsert/set_settings/remove are load->mutate->save
 # and run on request threads. RLock so the public functions can nest.

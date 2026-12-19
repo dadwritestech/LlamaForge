@@ -9,6 +9,7 @@ commit. Your side:
                different size means re-uploaded, and a commit newer than your
                copy with the same size is "changed" (often only metadata).
 Results are cached in reupload.json and refreshed at most daily. Pure stdlib."""
+import paths
 import concurrent.futures
 import json
 import os
@@ -22,7 +23,7 @@ import atomicio
 import tmpldoctor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CACHE = os.path.join(ROOT, "reupload.json")
+CACHE = paths.data("reupload.json")
 MAX_AGE = 24 * 3600
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 

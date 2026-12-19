@@ -25,6 +25,7 @@ for another format gets a 400 instead of WAV bytes it would mislabel.
 
 Pure Python stdlib.
 """
+import paths
 import io, os, re, shutil, subprocess, sys, tempfile, threading, urllib.request, wave
 
 import gguf
@@ -86,7 +87,7 @@ class TtsError(Exception):
 
 # ------------------------------------------------------------------- where
 def tts_dir(cfg):
-    return (cfg or {}).get("tts_dir") or os.path.join(ROOT, "tts")
+    return (cfg or {}).get("tts_dir") or paths.data("tts")
 
 
 def models_dir(cfg):

@@ -157,6 +157,17 @@ The bootstrap script checks for Python and Git (asking before installing anythin
 writes `config.json` and opens the dashboard.
 </details>
 
+<details><summary>Optional: desktop app (preview)</summary>
+
+Prefer a window and a tray icon over a browser tab? The optional **LlamaForge Desktop**
+app wraps the same dashboard and bundles its own Python. Grab the installer from the
+[desktop releases](https://github.com/dadwritestech/LlamaForge/releases?q=desktop-v&expanded=true)
+(Windows `.exe`, Linux `.deb` / `.AppImage`; macOS is experimental). It keeps its own
+settings and models, separate from a script install. Windows builds are unsigned, so
+SmartScreen asks once (**More info** > **Run anyway**). The one-liners above stay the
+main way to install, and nothing about them changes.
+</details>
+
 **Daily use:** open **LlamaForge** from the Start menu / app menu, or run `llamaforge`.
 It starts the router and the dashboard and opens your browser.
 

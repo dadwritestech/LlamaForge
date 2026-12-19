@@ -1,0 +1,36 @@
+# Publishes a desktop release to the self-updater. Run by hand AFTER you have
+# published the desktop-v* draft: it copies that release's latest.json to the
+# desktop-updates prerelease, the feed every installed desktop app checks.
+name: desktop promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published desktop release tag, e.g. desktop-v0.21.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the release is published
+        run: |
+          case "$TAG" in desktop-v*) ;; *) echo "not a desktop tag: $TAG"; exit 1 ;; esac
+          test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = "false" ||
+            { echo "$TAG is still a draft; publish it first"; exit 1; }
+      - name: Copy latest.json to the feed
+        run: |
+          gh release download "$TAG" -p latest.json
+          gh release view desktop-updates >/dev/null 2>&1 ||
+            gh release create desktop-updates --prerelease --latest=false \
+              --title "Desktop updater feed" \
+              --notes "Feed for the optional desktop app's self-updater. Not a release; nothing to download here."
+          gh release upload desktop-updates latest.json --clobber

@@ -6,6 +6,7 @@ panel working offline and with the refresh switched off.
 Pure functions up to `build_payload`; the cached network call lives below it.
 Pure stdlib.
 """
+import paths
 import json, math, os, re, threading, time, urllib.request
 from datetime import date, timedelta
 
@@ -13,7 +14,7 @@ import atomicio, config
 
 ROOT    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUNDLED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prices_bundled.json")
-CACHE   = os.path.join(ROOT, "prices.json")
+CACHE   = paths.data("prices.json")
 FEED_URL = "https://dadwritestech.github.io/fineprint/prices.json"
 
 SCHEMA     = 1

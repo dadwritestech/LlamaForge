@@ -6,6 +6,7 @@ opens a WSL shell).
 Progress is polled by du -sb on the repo's cache dir vs the expected total.
 Pure stdlib; all filesystem work happens inside WSL via wsl.py.
 """
+import paths
 import re, threading, time
 
 import wsl
@@ -80,7 +81,7 @@ class Manager:
     def _run(self, repo):
         import os
         try:
-            logdir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
+            logdir = paths.data("logs")
             os.makedirs(logdir, exist_ok=True)
             with open(os.path.join(logdir, "vllm-download.log"), "w",
                       encoding="utf-8", errors="replace") as log:
