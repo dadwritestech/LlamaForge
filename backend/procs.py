@@ -63,6 +63,12 @@ def is_python(image):
     return _image_name(image).startswith("python")
 
 
+def is_flm(image, expected="flm"):
+    """FastFlowLM image check. `expected` is "python" when flm_bin is the
+    tools/fake_flm stand-in (a .py run through the interpreter)."""
+    return _image_name(image).startswith(expected or "flm")
+
+
 # ---------- process table ----------
 
 def parse_ps(text):
