@@ -9,6 +9,7 @@
 // typing. Nothing here may re-render a knob input the user might be editing.
 import * as starask from "./starask.js";
 import { $, $$, esc, setHTML, api, toast, meter, motionOK, askYes, askText } from "./core.js";
+import { PROCESS_ENGINES, isProcessEngine, engineCall } from "./engines.js";
 import { S, models as modelRows, config as cfgOf } from "./state.js";
 import { on, emit } from "./bus.js";
 import { activeTab } from "./ui.js";
@@ -34,7 +35,9 @@ let openId = localStorage.getItem("lf_openid") || null;   // expanded row, persi
 let selId = null;                 // keyboard-selected row
 let compareMode = false;
 let onlySet = false, kquery = "", mquery = "", favOnly = false;
-let vllmSchemaPending = false;
+const schemaPending = new Set();     // process engines whose knob schema is being fetched
+// The knob schema for a row: the engine's own for process engines, else llama.cpp's.
+const schemaOf = m => isProcessEngine(m.backend) ? S[PROCESS_ENGINES[m.backend].schemaKey] : S.SCHEMA;
 let loadBusy = false;
 let knobEpoch = 0;
 const cmpSet = new Set();         // model ids picked for compare
@@ -164,17 +167,17 @@ function knobGroups(m, schema) {
   }).join("");
 }
 function editorLive(m) {
-  return m.backend === "vllm"
+  return isProcessEngine(m.backend)
     ? `${diagBlock(m)}${modelMeta(m)}`
     : `${diagBlock(m)}${metaBlock(m)}${modelMeta(m)}${reup.noteMarkup(m)}${buildBar(m)}${thinkBar(m)}${visionBar(m)}${tmpl.templateBar(m)}${smp.samplerBar(m)}${presetBar(m)}${autoTuneBar(m)}`;
 }
 function editorButtons(m) {
-  if (m.backend === "vllm") {
+  if (isProcessEngine(m.backend)) {
     return `<button class="primary" data-act="vsave">Save${m.status==="loaded"?" + Restart":""}</button>
       ${m.status==="loaded"||m.status==="loading"?`<button class="ghost" data-act="vunload">${m.status==="loading"?"Cancel / Stop":"Stop"}</button>`:`<button data-act="vload">Load</button>`}
       <button class="ghost" data-act="client">Client config</button>
       <button class="ghost" data-act="profile" title="save a one-click launch for this model">Save as profile</button>
-      <button class="danger" data-act="vdelete" title="remove model + delete its files from WSL">Delete</button>`;
+      <button class="danger" data-act="vdelete" title="${esc(PROCESS_ENGINES[m.backend].deleteTitle)}">Delete</button>`;
   }
   return `<button class="primary" data-act="save">Save + Reload</button>
       ${isUp(m)||m.status==="loading"?`<button class="ghost" data-act="unload">${m.status==="loading"?"Cancel / Unload":"Unload"}</button>`:`<button data-act="load"${slots.slotsOn()?' title="load as the main model: it gets the fastest GPU that fits"':""}>Load</button>`}
@@ -186,24 +189,26 @@ function editorButtons(m) {
       <button class="danger" data-act="unregister" title="remove from models.ini; does not delete the GGUF">Unregister</button>`;
 }
 function editorNote(m) {
-  if (m.backend === "vllm")
-    return `<div class="note">vLLM runs one model at a time inside WSL. Saving knobs on a loaded model restarts it (vLLM has no hot reload). Startup can take 1&ndash;5 minutes; watch the vLLM Log panel below.</div>`;
+  if (isProcessEngine(m.backend))
+    return `<div class="note">${esc(PROCESS_ENGINES[m.backend].note)}</div>`;
   return m.status === "loading"
     ? `<div class="note">Still loading? Check the Router Log panel below the model list for the real llama.cpp output (crashes, out-of-memory, etc. show up there).</div>` : "";
 }
 // A plain message (no knob grid) when the editor can't be built.
 function editorBlocked(m) {
-  if (m.backend === "vllm") {
-    if (!S.VLLM_SCHEMA) {
-      if (!vllmSchemaPending) {
-        vllmSchemaPending = true;
-        api("/api/vllm/schema").then(s => {
-          S.VLLM_SCHEMA = s; vllmSchemaPending = false; invalidateKnobs(); renderModels();
-        });
+  if (isProcessEngine(m.backend)) {
+    const eng = PROCESS_ENGINES[m.backend], sch = S[eng.schemaKey];
+    if (!sch) {
+      if (!schemaPending.has(m.backend)) {
+        const be = m.backend;
+        schemaPending.add(be);
+        api(eng.schemaUrl).then(s => {
+          S[eng.schemaKey] = s; schemaPending.delete(be); invalidateKnobs(); renderModels();
+        }).catch(() => schemaPending.delete(be));
       }
-      return `<div class="note">Loading vLLM knob schema...</div>`;
+      return `<div class="note">Loading ${esc(eng.label)} knob schema...</div>`;
     }
-    if (S.VLLM_SCHEMA.error) return `<div class="note" style="color:var(--red)">vLLM knobs unavailable: ${esc(S.VLLM_SCHEMA.error)} &mdash; install vLLM from the Setup tab.</div>`;
+    if (sch.error) return `<div class="note" style="color:var(--red)">${esc(eng.label)} knobs unavailable: ${esc(sch.error)} &mdash; ${esc(eng.schemaHelp)}</div>`;
     return null;
   }
   if (!m.in_ini) return `<div class="note">Auto-discovered (not in models.ini) &mdash; add it via Setup &rarr; Scan Drives to tune it here.</div>`;
@@ -215,9 +220,9 @@ function editorBlocked(m) {
 function editor(m) {
   const blocked = editorBlocked(m);
   if (blocked !== null) return blocked;
-  const schema = m.backend === "vllm" ? S.VLLM_SCHEMA : S.SCHEMA;
-  const placeholder = m.backend === "vllm"
-    ? "filter knobs (e.g. tensor, memory, quant)..."
+  const schema = schemaOf(m);
+  const placeholder = isProcessEngine(m.backend)
+    ? PROCESS_ENGINES[m.backend].placeholder
     : "filter knobs (e.g. cache, rope, temp)...";
   return `<div class="ed-slot">${slots.block(m, renderModels)}</div>
     <div class="ed-live">${editorLive(m)}</div>
@@ -264,7 +269,7 @@ function shownModels() {
     .filter(m => (!mquery || m.id.toLowerCase().includes(mquery)) && (!favOnly || favs.has(m.id)))
     .sort((a, b) => (favs.has(b.id)?1:0) - (favs.has(a.id)?1:0));
 }
-const BACKEND_LABEL = { vllm: "vLLM", ikllama: "ik_llama", llamacpp: "llama.cpp" };
+const BACKEND_LABEL = { vllm: "vLLM", npu: "NPU", ikllama: "ik_llama", llamacpp: "llama.cpp" };
 
 // The engine tag only carries information when more than one engine is serving
 // models. On a llama.cpp-only install it was 15 identical LLAMA.CPP tags - pure
@@ -328,8 +333,7 @@ function headSig(m, cols, showBackend) {
 // Keyed so only a different model, backend or schema rebuilds the knob grid.
 function knobSig(m) {
   return JSON.stringify([m.id, m.backend, m.in_ini,
-    m.backend === "vllm" ? (S.VLLM_SCHEMA ? S.VLLM_SCHEMA.count||0 : -1)
-                         : (S.SCHEMA ? S.SCHEMA.count||0 : -1), knobEpoch]);
+    schemaOf(m) ? schemaOf(m).count||0 : -1, knobEpoch]);
 }
 
 function rowIdentity(backend, id) {
@@ -475,8 +479,9 @@ async function processQ() {
   const job = loadQ[0];
   let r = null;
   try {
-    r = beOf(job.id) === "vllm" ? await api("/api/vllm/load", {model: job.id})
-                                : await slots.load(job.id);
+    const be = beOf(job.id);
+    r = isProcessEngine(be) ? await api(...engineCall(be, "load", job.id))
+                            : await slots.load(job.id);
   } catch (e) {}
   // a planner refusal is an answer, not a crash: say it (the open row shows the details)
   if (r && r.success === false && typeof r.reason === "string")
@@ -509,13 +514,13 @@ async function quickAction(act, id) {
   if (act === "load") { enqueueLoad(id); return; }
   if (act === "chat") { emit("chat", id); return; }
   if (act === "unload") {
-    await api(be === "vllm" ? "/api/vllm/unload" : "/api/unload", {model: id});
+    await api(...(isProcessEngine(be) ? engineCall(be, "unload", id) : ["/api/unload", {model: id}]));
     toast("Unloaded", "ok"); await refresh(true); return;
   }
   if (act === "stop") {
     const qi = loadQ.findIndex(j => j.id === id);     // still queued -> just drop it
     if (qi > 0) { loadQ.splice(qi, 1); renderModels(); return; }
-    await api(be === "vllm" ? "/api/vllm/unload" : "/api/unload", {model: id});
+    await api(...(isProcessEngine(be) ? engineCall(be, "unload", id) : ["/api/unload", {model: id}]));
     toast("Cancelled", "ok"); await refresh(true);
   }
 }
@@ -696,7 +701,7 @@ async function savePresetFrom(model) {
 
 /* ---------- GGUF metadata card ---------- */
 function metaBlock(m) {
-  if (m.backend === "vllm" || !m.in_ini) return "";
+  if (isProcessEngine(m.backend) || !m.in_ini) return "";
   const meta = metaCache[m.id];
   if (meta === undefined) { setTimeout(() => fetchMeta(m.id), 0); return `<div class="metacard"><div class="m"><span class="mv">reading GGUF header...</span></div></div>`; }
   if (!meta || !Object.keys(meta).length) return compatNote(m.id);
@@ -1270,23 +1275,27 @@ export function initModels() {
         const r = await api("/api/models/unregister", {model: id, backend: beOf(id)});
         if (r.ok) { toast("Unregistered — file kept on disk", "ok"); setOpenId(null); }
       } else if (act === "vsave") {
+        const pb = beOf(id), pe = PROCESS_ENGINES[pb];
         const settings = {}; $$("[data-k]", row).forEach(el => settings[el.dataset.k] = el.value.trim());
-        msg.className = "msg work"; msg.textContent = "saving vLLM knobs...";
-        const r = await api("/api/vllm/save", {model: id, settings});
+        msg.className = "msg work"; msg.textContent = `saving ${pe.label} knobs...`;
+        const r = await api(...engineCall(pb, "save", id, {settings}));
         msg.className = "msg ok"; msg.textContent = r.restarted ? "saved - restarting" : "saved";
         toast(r.restarted ? "Saved & restarting" : "Saved", "ok");
         invalidateKnobs();
       } else if (act === "vload") {
-        msg.className = "msg work"; msg.textContent = "starting vLLM (1-5 min)...";
-        const r = await api("/api/vllm/load", {model: id});
-        r.ok ? toast("vLLM starting","ok") : (msg.className="msg err", msg.textContent=r.error||"load failed");
+        const pb = beOf(id), pe = PROCESS_ENGINES[pb];
+        msg.className = "msg work"; msg.textContent = pe.starting;
+        const r = await api(...engineCall(pb, "load", id));
+        r.ok ? toast(`${pe.label} starting`,"ok") : (msg.className="msg err", msg.textContent=r.error||"load failed");
       } else if (act === "vunload") {
-        msg.className = "msg work"; msg.textContent = "stopping vLLM...";
-        await api("/api/vllm/unload", {model: id}); toast("vLLM stopped", "ok");
+        const pb = beOf(id), pe = PROCESS_ENGINES[pb];
+        msg.className = "msg work"; msg.textContent = `stopping ${pe.label}...`;
+        await api(...engineCall(pb, "unload", id)); toast(`${pe.label} stopped`, "ok");
       } else if (act === "vdelete") {
-        if (!(await askYes("Its files are deleted from WSL. This cannot be undone.", {title: `Delete ${id}`, ok: "Delete", danger: true}))) return;
-        msg.className = "msg work"; msg.textContent = "deleting from WSL...";
-        const r = await api("/api/vllm/delete", {model: id});
+        const pb = beOf(id), pe = PROCESS_ENGINES[pb];
+        if (!(await askYes(pe.deleteBody, {title: `Delete ${id}`, ok: "Delete", danger: true}))) return;
+        msg.className = "msg work"; msg.textContent = pe.deleting;
+        const r = await api(...engineCall(pb, "delete", id));
         r.ok ? toast("Deleted","ok") : (msg.className="msg err", msg.textContent=r.error||"delete failed");
         setOpenId(null);
       }
