@@ -1,6 +1,6 @@
 [package]
 name = "llamaforge-desktop"
-version = "0.20.0"
+version = "0.21.0"
 description = "LlamaForge desktop shell (optional)"
 authors = ["dadwritestech"]
 license = "MIT"

@@ -9,6 +9,11 @@ gets built next.
 
 Released:
 
+- **Optional desktop app (preview)**: LlamaForge Desktop wraps the same dashboard
+  in a window with a tray icon and a bundled Python, for Windows and Linux
+  (macOS experimental). It keeps its own data folder (`--data-dir`) and is entirely
+  opt-in: the script install, tests and CI need no Rust. Plus `parmanu_run`, a
+  second coding agent in the MCP server. (v0.21.0)
 - **Cloud cost equivalent & GPU payback meter**: Stats compares local token usage
   against cloud API list prices (bundled seed with opt-in Fineprint feed
   refresh) and tracks optional, local-only GPU break-even progress after power
@@ -136,10 +141,6 @@ Released:
   layout: a left sidebar that collapses between an icon rail and labeled state
   (settings pinned at the bottom), with a responsive overlay drawer on narrow
   windows.
-- **Optional desktop app (preview)** — LlamaForge Desktop wraps the same dashboard
-  in a Tauri window with a tray icon and a bundled Python, for Windows and Linux
-  (macOS experimental). It keeps its own data folder (`--data-dir`) and is entirely
-  opt-in: the script install, tests and CI need no Rust.
 
 ## Next (in progress)
 

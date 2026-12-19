@@ -8,6 +8,13 @@ order: 1
 
 This page summarizes the most recent additions to LlamaForge. Each entry links to the full reference for that capability. For the longer-term direction, see the project's `ROADMAP.md`.
 
+## v0.21.0: Optional desktop app, parmanu_run, and a tidier backend
+
+- **Optional desktop app (preview) ([Installation](install.md)).** **LlamaForge Desktop** is the same dashboard in its own window with a tray icon, bundling its own Python. Windows (`.exe`, per-user, no admin) and Linux (`.deb`, `.AppImage`); macOS is experimental. It keeps its own settings, models and engines and picks free ports, so it runs next to a script install. Closing the window keeps it in the tray. Desktop builds are published as prereleases from the [desktop releases](https://github.com/dadwritestech/LlamaForge/releases?q=desktop-v&expanded=true); the one-line install stays the main way to run LlamaForge and is unchanged.
+- **Choose where LlamaForge writes ([config.json Reference](config.md)).** `python backend/server.py --data-dir <path>` (or `LLAMAFORGE_DATA_DIR`) puts `config.json`, `models.ini`, logs, engines, models and state files in another folder. Without it, nothing moves.
+- **`parmanu_run` ([MCP Server](mcp.md)).** A second coding agent beside `pi_run`: hand a task to [parmanu](https://github.com/dadwritestech/parmanu), a harness built for small local models that plans, runs your checks and can run shell commands in the folder. Name a model that isn't loaded and LlamaForge loads it for the run and unloads it after. It says up front when the folder isn't in a git repository, before loading anything.
+- **Backend split.** The 4,500-line `backend/routes.py` is now per-area modules (`backend/routes_*.py`); routes, behaviour and the API are unchanged. Contributors: see the backend layout in `CONTRIBUTING.md`.
+
 ## v0.20.0: Cloud cost equivalent, GPU payback meter, and knob/slot fixes
 
 - **Cloud cost equivalent ([Stats](stats.md)).** See what your local prompt and generated tokens would have cost on cloud APIs across **TODAY**, **7D**, **30D**, and **ALL** windows, plus how many months of a cloud subscription that matches. Prices come from a bundled seed table offline; **Update** / **Auto-update weekly** are opt-in and fetch only Fineprint's static `prices.json` (nothing leaves your machine). Pick a headline model, filter vendors or tiers, and collapse the strip to a single summary line.
