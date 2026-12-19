@@ -179,12 +179,12 @@ class StatsTracker:
             mid, {"prompt": 0, "generated": 0, "loaded_secs": 0, "gen_secs": 0,
                   "runs": 0, "last_used": 0})
 
-    def _record_tokens(self, mid, dp, dg):
+    def _record_tokens(self, mid, dp, dg, gen_secs=None):
         m = self._model(mid)
         m["prompt"] += int(dp)
         m["generated"] += int(dg)
-        if dg > 0:   # generation was active this poll window -> feeds avg tok/s
-            m["gen_secs"] = m.get("gen_secs", 0) + POLL_SECS
+        if dg > 0:   # generation was active -> feeds avg tok/s
+            m["gen_secs"] = m.get("gen_secs", 0) + (POLL_SECS if gen_secs is None else gen_secs)
         m["last_used"] = time.time()
         day = self.data["daily"].setdefault(date.today().isoformat(),
                                             {"prompt": 0, "generated": 0})
@@ -193,6 +193,19 @@ class StatsTracker:
         for d in sorted(self.data["daily"])[:-DAILY_RETAIN]:
             self.data["daily"].pop(d, None)
         self._dirty = True
+
+    def record_usage(self, mid, prompt, generated, decode_secs=0.0):
+        """Per-request usage from the proxy path, for engines with no /metrics
+        (FastFlowLM). Same per-model fields the poller fills, so the Stats tab
+        needs no change. Same limitation as everywhere: only requests that came
+        through the panel are seen."""
+        with self.lock:
+            self._record_tokens(mid, prompt, generated,
+                                gen_secs=decode_secs if decode_secs > 0 else 0.0)
+            if decode_secs > 0 and generated > 0:
+                m = self._model(mid)
+                m["dec_tokens"] = m.get("dec_tokens", 0) + int(generated)
+                m["dec_secs"] = m.get("dec_secs", 0.0) + float(decode_secs)
 
     def _record_energy(self, watts, now=None):
         """Watt-hours drawn since the previous sample (measured, capped at
