@@ -222,6 +222,14 @@ class Wiring(unittest.TestCase):
              mock.patch.object(routes.FORGE.runner, "running", return_value=False):
             self.assertFalse(routes._batch_busy())
 
+    def test_busy_while_auto_forge_runs(self):
+        # FORGE is looked up on routes at call time, not on the module the helper lives in
+        with mock.patch.object(routes.PROVING, "status", return_value={"running": False}), \
+             mock.patch.object(routes.PRBENCH, "status", return_value={"running": False}), \
+             mock.patch.object(routes.PRTRY, "status", return_value={"running": False}), \
+             mock.patch.object(routes.FORGE.runner, "running", return_value=True):
+            self.assertTrue(routes._batch_busy())
+
     def test_send_goes_to_the_models_own_endpoint(self):
         with mock.patch.object(routes, "_model_base", return_value="http://127.0.0.1:9999") as base, \
              mock.patch.object(routes, "_router_openai", return_value=(200, {"x": 1})) as ro:
