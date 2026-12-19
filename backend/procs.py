@@ -195,6 +195,19 @@ def slot_records(logdir):
     return out
 
 
+def npu_record(logdir):
+    """(pid, port, image) from logs/npu.json; None when missing or garbage.
+    image is "flm", or "python" for the tools/fake_flm CPU stand-in."""
+    try:
+        with open(os.path.join(logdir, "npu.json"), encoding="utf-8") as f:
+            rec = json.load(f)
+        pid, port = int(rec["pid"]), rec.get("port")
+        image = str(rec.get("image") or "flm")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return pid, port, image
+
+
 def plan(cfg, logdir, procs, port_owner):
     """[(label, pid), ...] in the order to stop them. Pure: no side effects."""
     steps = []
@@ -206,6 +219,15 @@ def plan(cfg, logdir, procs, port_owner):
         # it holds its port, or (still starting, not bound yet) our panel is its parent
         if (port and port_owner(port) == pid) or (panel and procs[pid][0] == panel):
             steps.append(("model process", pid))
+    npu = npu_record(logdir)
+    if npu:
+        pid, port, image = npu
+        # the recorded pid must hold the NPU port (or still be our panel's child
+        # while starting) and look like flm - a recycled pid fails both checks
+        if (pid != os.getpid() and pid in procs and is_flm(procs[pid][1], image)
+                and ((port and port_owner(port) == pid)
+                     or (panel and procs[pid][0] == panel))):
+            steps.append(("NPU engine (FastFlowLM)", pid))
     router = owned(port_owner(cfg.get("router_port")), read_pid(logdir, "router"),
                    procs, is_llama)
     if router:
