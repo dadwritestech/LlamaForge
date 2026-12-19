@@ -11,6 +11,7 @@ import atomicio, npu_probe, procs, slotproc
 READY_TIMEOUT = 300
 HEALTH_INTERVAL = 2
 READY_PATH = "/v1/models"
+LIVENESS_SECS = 5      # how often an adopted flm (no Popen to poll) is looked up
 NPU_PMODES = ("powersaver", "balanced", "performance", "turbo")     # confirm in M0
 _INT_RE = re.compile(r"^[0-9]{1,7}$")
 
@@ -71,6 +72,11 @@ class Manager:
     def start(self, model_id, tag, flags):
         if not self.flm_bin or not os.path.isfile(self.flm_bin):
             return False, "flm not found: install FastFlowLM or set flm_bin in config"
+        self._reap()
+        with self.lock:
+            old = self.instance
+        if old and old["state"] == "failed":
+            self.stop(old["model_id"])     # timed out but maybe still alive: free the port
         with self.lock:
             if self.instance:
                 return False, "an NPU model is already running (stop it first)"
@@ -80,7 +86,7 @@ class Manager:
             except OSError as e:
                 return False, f"could not start flm: {e}"
             self.instance = {"model_id": model_id, "port": self.port, "state": "starting",
-                             "started_at": time.time(), "pid": proc.pid}
+                             "started_at": time.time(), "pid": proc.pid, "proc": proc}
             os.makedirs(self.logdir, exist_ok=True)
             atomicio.write_json(self._record_path(), {
                 "pid": proc.pid, "port": self.port, "model_id": model_id,
@@ -135,6 +141,36 @@ class Manager:
                 pass
         return True
 
+    # ---------- liveness ----------
+    def _dead(self, inst):
+        """True once the flm behind `inst` has exited. A process we started is
+        polled (cheap); an adopted one is looked up in the process table at
+        most every LIVENESS_SECS, so /api/state polling stays cheap."""
+        proc = inst.get("proc")
+        if proc is not None:
+            return proc.poll() is not None
+        now = time.time()
+        if now - inst.setdefault("checked", now) < LIVENESS_SECS:
+            return False
+        inst["checked"] = now
+        ent = procs.table().get(inst["pid"])
+        return not (ent and procs.is_flm(ent[1], self.image))
+
+    def _reap(self):
+        """A crashed or externally killed flm (stop.ps1, Task Manager) becomes
+        "failed" and its record goes, so the next load is not refused."""
+        with self.lock:
+            inst = self.instance
+        if not inst or inst["state"] == "failed" or not self._dead(inst):
+            return
+        with self.lock:
+            if self.instance is inst:
+                inst["state"] = "failed"
+        try:
+            os.remove(self._record_path())
+        except OSError:
+            pass
+
     # ---------- state ----------
     def _set_state(self, model_id, state):
         with self.lock:
@@ -142,11 +178,13 @@ class Manager:
                 self.instance["state"] = state
 
     def is_ready(self, model_id):
+        self._reap()
         with self.lock:
             return bool(self.instance and self.instance["model_id"] == model_id
                         and self.instance["state"] == "ready")
 
     def status(self):
+        self._reap()
         with self.lock:
             i = self.instance
             if not i:

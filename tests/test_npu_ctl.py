@@ -49,6 +49,10 @@ class FlagTests(unittest.TestCase):
 
 class FakeProc:
     pid = 4242
+    rc = None                  # set to an int to simulate the process exiting
+
+    def poll(self):
+        return self.rc
 
 
 class ManagerTests(unittest.TestCase):
@@ -151,6 +155,40 @@ class ManagerTests(unittest.TestCase):
             self.m.reconcile()
         self.assertEqual(self.m.status(), [])
         self.assertFalse(os.path.exists(p))
+
+    def test_dead_flm_goes_failed_and_frees_the_slot(self):
+        proc = FakeProc()
+        with mock.patch.object(npu_ctl.slotproc, "_popen", return_value=proc), \
+             mock.patch.object(self.m, "_await_ready"):
+            self.m.start("npu:m:1b", "m:1b", [])
+        self.m._set_state("npu:m:1b", "ready")
+        proc.rc = 1                                   # crashed, or stop.ps1 killed it
+        self.assertFalse(self.m.is_ready("npu:m:1b"))
+        self.assertEqual(self.m.status()[0]["state"], "failed")
+        self.assertFalse(os.path.exists(os.path.join(self._tmp.name, "npu.json")))
+        with mock.patch.object(npu_ctl.slotproc, "_popen", return_value=FakeProc()), \
+             mock.patch.object(self.m, "_await_ready"), \
+             mock.patch.object(npu_ctl.procs, "table", return_value={}), \
+             mock.patch.object(npu_ctl.procs, "kill") as kill:
+            ok, err = self.m.start("npu:m:1b", "m:1b", [])
+        self.assertTrue(ok, err)
+        kill.assert_not_called()
+        self.assertEqual(self.m.status()[0]["state"], "starting")
+
+    def test_failed_but_alive_flm_is_stopped_before_a_restart(self):
+        with mock.patch.object(npu_ctl.slotproc, "_popen", return_value=FakeProc()), \
+             mock.patch.object(self.m, "_await_ready"):
+            self.m.start("npu:m:1b", "m:1b", [])
+        self.m._set_state("npu:m:1b", "failed")         # never got healthy in time
+        with mock.patch.object(npu_ctl.slotproc, "_popen", return_value=FakeProc()), \
+             mock.patch.object(self.m, "_await_ready"), \
+             mock.patch.object(npu_ctl.procs, "table",
+                               return_value={4242: (1, "C:/flm/flm.exe")}), \
+             mock.patch.object(npu_ctl.procs, "kill") as kill, \
+             mock.patch.object(self.m, "_health_ok", return_value=False):
+            ok, err = self.m.start("npu:m:1b", "m:1b", [])
+        self.assertTrue(ok, err)
+        kill.assert_called_once_with(4242)
 
     def test_is_ready(self):
         self.assertFalse(self.m.is_ready("npu:m:1b"))
