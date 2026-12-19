@@ -22,6 +22,16 @@ class ParseTests(unittest.TestCase):
         d = npu_probe.parse_pnp('[{"DeviceName":"A NPU","DriverVersion":"1.2.3.4"},{"DeviceName":"B","DriverVersion":"9"}]')
         self.assertEqual(d["device"], "A NPU")
 
+    def test_parse_pnp_ignores_input_devices(self):
+        # PowerShell -match is case-insensitive and "Input" contains "npu":
+        # every keyboard/mouse used to be reported as the NPU.
+        usb = '{"DeviceName":"USB Input Device","DriverVersion":"10.0.26100.1"}'
+        self.assertIsNone(npu_probe.parse_pnp(usb))
+        both = ('[{"DeviceName":"USB Input Device","DriverVersion":"10.0"},'
+                '{"DeviceName":"NPU Compute Accelerator Device","DriverVersion":"32.0.203.329"}]')
+        self.assertEqual(npu_probe.parse_pnp(both)["device"], "NPU Compute Accelerator Device")
+        self.assertIn("-cmatch", npu_probe._PNP_PS)
+
     def test_parse_pnp_garbage_is_none(self):
         for bad in ("", "   ", "not json", "null", "[]", "42"):
             self.assertIsNone(npu_probe.parse_pnp(bad), bad)

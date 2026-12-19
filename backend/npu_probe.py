@@ -9,9 +9,12 @@ import osplat
 MIN_DRIVER = (32, 0, 203, 311)           # FLM v1.0.13 minimum on Windows
 _NO_WINDOW = 0x08000000
 
+# -cmatch, not -match: -match ignores case and "Input" contains "npu", so every
+# "USB Input Device" matched. parse_pnp re-checks the name the same way.
 _PNP_PS = ("Get-CimInstance Win32_PnPSignedDriver | "
-           "Where-Object { $_.DeviceName -match 'NPU' } | "
-           "Select-Object -First 1 DeviceName,DriverVersion | ConvertTo-Json -Compress")
+           "Where-Object { $_.DeviceName -cmatch '\\bNPU\\b' } | "
+           "Select-Object DeviceName,DriverVersion | ConvertTo-Json -Compress")
+_NPU_NAME = re.compile(r"\bNPU\b")
 
 
 def _run(argv, timeout=15):
@@ -30,9 +33,10 @@ def parse_pnp(text):
         data = json.loads(text) if text and text.strip() else None
     except ValueError:
         return None
-    if isinstance(data, list):
-        data = data[0] if data else None
-    if not isinstance(data, dict) or not data.get("DeviceName"):
+    rows = data if isinstance(data, list) else [data]
+    data = next((r for r in rows if isinstance(r, dict)
+                 and _NPU_NAME.search(str(r.get("DeviceName") or ""))), None)
+    if data is None:
         return None
     return {"device": str(data["DeviceName"]), "driver": str(data.get("DriverVersion") or "")}
 
