@@ -57,5 +57,17 @@ class RegistryTests(unittest.TestCase):
             self.assertIn("m:1b", json.load(f))
 
 
+class DataRootTests(unittest.TestCase):
+    def test_registry_lives_under_the_data_root(self):
+        import importlib, paths
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {paths.ENV: d}):
+            fresh = importlib.reload(reg)
+            self.assertEqual(fresh.DEFAULT_PATH,
+                             os.path.join(os.path.abspath(d), "npu_models.json"))
+        importlib.reload(reg)
+
+
 if __name__ == "__main__":
     unittest.main()

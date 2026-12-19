@@ -1,4 +1,5 @@
-"""Registry for NPU (FastFlowLM) models — `npu_models.json` at the repo root.
+"""Registry for NPU (FastFlowLM) models — `npu_models.json` in the data root
+(paths.data: the repo root unless --data-dir / LLAMAFORGE_DATA_DIR moves it).
 
     {"*": {global default knobs},
      "<flm-tag>": {size_bytes, settings{}}}
@@ -8,9 +9,9 @@ The key is FLM's own model tag (e.g. "llama3.2:1b"); the dashboard row id is
 import json, os, re, threading
 
 import atomicio
+import paths
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_PATH = os.path.join(ROOT, "npu_models.json")
+DEFAULT_PATH = paths.data("npu_models.json")
 _LOCK = threading.RLock()
 _TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$")
 
