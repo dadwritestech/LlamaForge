@@ -33,7 +33,7 @@ jobs:
             os: ubuntu-22.04
             bundles: deb,appimage
           - name: macos-arm64 (experimental)
-            os: macos-14
+            os: macos-15
             bundles: app,dmg
     defaults:
       run:
