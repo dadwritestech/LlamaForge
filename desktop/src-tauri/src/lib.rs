@@ -3,6 +3,8 @@
 
 mod sidecar;
 mod tray;
+#[cfg(feature = "updater")]
+mod updater;
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -64,11 +66,14 @@ fn nav_allowed(app: &AppHandle, url: &tauri::Url) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Must be first: a second launch focuses this one instead of starting a second backend.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().build());
+    #[cfg(feature = "updater")]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .manage(sidecar::Sidecar::default())
         .invoke_handler(tauri::generate_handler![sidecar::retry, sidecar::open_logs])
         .setup(|app| {

@@ -22,6 +22,12 @@ tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.2"
+tauri-plugin-updater = { version = "2", optional = true }
+
+[features]
+# Opt-in self-updater. Release CI turns it on only when the signing key secret exists;
+# local and default builds have no updater at all.
+updater = ["dep:tauri-plugin-updater"]
 
 [profile.release]
 codegen-units = 1

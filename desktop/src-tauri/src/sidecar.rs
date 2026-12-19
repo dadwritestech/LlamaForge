@@ -42,14 +42,14 @@ struct Ready {
     error: Option<String>,
 }
 
-/// %LOCALAPPDATA%\LlamaForge, ~/.local/share/llamaforge, ~/Library/Application Support/LlamaForge
+/// The app's own data dir (`%LOCALAPPDATA%\com.dadwritestech.llamaforge`,
+/// `~/.local/share/com.dadwritestech.llamaforge`, `~/Library/Application Support/...`).
+/// Never the script install's home (`%LOCALAPPDATA%\LlamaForge`, `~/.local/share/llamaforge`),
+/// so the two installs can't touch each other's config, models or files.
 pub fn data_dir(app: &AppHandle) -> PathBuf {
-    let base = app.path().local_data_dir().unwrap_or_else(|_| std::env::temp_dir());
-    if cfg!(target_os = "linux") {
-        base.join("llamaforge")
-    } else {
-        base.join("LlamaForge")
-    }
+    app.path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("com.dadwritestech.llamaforge"))
 }
 
 pub fn log_dir(app: &AppHandle) -> PathBuf {
@@ -280,7 +280,7 @@ fn watch(app: AppHandle, child: Arc<Mutex<Child>>, stopping: Arc<AtomicBool>) {
 }
 
 /// Ask the backend to stop, wait up to `wait`, then kill it. No-op if none runs.
-fn stop_running(app: &AppHandle, stop_engines: bool, wait: Duration) {
+pub(crate) fn stop_running(app: &AppHandle, stop_engines: bool, wait: Duration) {
     let run = app.state::<Sidecar>().inner.lock().unwrap().take();
     let Some(mut run) = run else { return };
     run.stopping.store(true, Ordering::SeqCst);

@@ -31,6 +31,15 @@ One of them fails the build if a view calls the native `confirm()`, `prompt()` o
 `python backend/server.py` starts the panel on port 8090. It renders even with no
 engine running, which is handy for UI work.
 
+## The optional desktop app
+`desktop/` holds an optional Tauri v2 shell around the same `backend/` and `web/`.
+You never need it: the tests, CI and the script install don't touch Rust. Two tiers:
+
+- **Panel / backend work** (almost everything): Python and Node only, as above.
+- **Desktop shell work:** also needs Rust and the Tauri CLI. See `desktop/README.md`.
+  Backend behaviour the shell relies on lives behind `--desktop` (`backend/desktopmode.py`,
+  `tests/test_desktop_mode.py`); with no flags the backend must behave exactly as before.
+
 ## Pull requests
 - **Comment on the issue before you open a PR for it.** A line like "I'll take
   this" is enough. It stops two people fixing the same bug, and it gives the

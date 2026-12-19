@@ -10,7 +10,15 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_keep = MenuItem::with_id(app, "quit_keep", "Quit (keep models running)", true, None::<&str>)?;
     let quit_all = MenuItem::with_id(app, "quit_all", "Quit and stop models", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &browser, &sep, &quit_keep, &quit_all])?;
+    #[cfg(feature = "updater")]
+    let update = crate::updater::menu_item(app)?;
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&open, &browser];
+    #[cfg(feature = "updater")]
+    items.push(&update);
+    items.push(&sep);
+    items.push(&quit_keep);
+    items.push(&quit_all);
+    let menu = Menu::with_items(app, &items)?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("LlamaForge")
         .menu(&menu)
@@ -20,6 +28,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             "browser" => crate::sidecar::open_in_browser(app),
             "quit_keep" => crate::sidecar::quit(app.clone(), false),
             "quit_all" => crate::sidecar::quit(app.clone(), true),
+            #[cfg(feature = "updater")]
+            "update" => crate::updater::clicked(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

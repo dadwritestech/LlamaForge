@@ -29,6 +29,20 @@ The installer:
 
 In the dashboard, click **Install llama.cpp**. It fetches the official llama.cpp release for your GPU (CUDA, Vulkan, Metal or CPU), verifies it and starts the router. Then continue to [First Run](first-run.md).
 
+### Optional: desktop app
+
+There is also an optional desktop app, **LlamaForge Desktop**: the same dashboard in its
+own window with a tray icon, bundling its own Python. Download it from the
+[desktop releases](https://github.com/dadwritestech/LlamaForge/releases?q=desktop-v&expanded=true).
+
+- **Windows:** `LlamaForge-Desktop_<version>_x64-setup.exe`, a per-user install with no admin. It is unsigned, so SmartScreen asks once: **More info** > **Run anyway**.
+- **Linux:** a `.deb` or an `.AppImage`.
+- **macOS:** experimental and ad-hoc signed. Right-click the app and choose **Open** the first time.
+
+The desktop app keeps its own settings, models and engines in its own folder and picks
+free ports on its own, so it can run next to a script install. Closing the window keeps
+it in the tray; quit from the tray icon. The one-liner above is still the main install.
+
 ### Installer options
 
 Set these environment variables before running the one-liner:
