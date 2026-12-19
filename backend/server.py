@@ -9,7 +9,12 @@ write SSE to the socket themselves rather than returning a payload.
 
 Pure Python stdlib.
 """
-import json, os, socket, time, urllib.parse
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I leaves the script dir off sys.path
+import paths
+paths.set_from_argv(sys.argv)   # --data-dir must land before config/routes compute their paths
+import desktopmode
+import json, socket, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import config, wiki, anthropic_shim, chatproxy, slotkeep
@@ -201,7 +206,7 @@ class H(BaseHTTPRequestHandler):
     def _guard(self, method):
         """Reject anything that isn't this dashboard's own page talking to it.
         Returns True when the request has been answered and must not proceed."""
-        port = routes.cfg()["panel_port"]
+        port = desktopmode.port(routes.cfg(), "panel_port", 8090)
         if not _host_ok(self.headers.get("Host", ""), port):
             if method == "POST":
                 self.close_connection = True
@@ -236,6 +241,29 @@ class H(BaseHTTPRequestHandler):
             return True
         return False
 
+    def _desktop(self, method, p, body):
+        """The desktop shell's own routes: absent (404) unless --desktop with a
+        token, refused (403) without the right X-LlamaForge-Desktop header."""
+        if not desktopmode.enabled():
+            return self._send(404, {"error": "not found"})
+        if not desktopmode.token_ok(self.headers):
+            return self._send(403, {"error": "desktop token required"})
+        if method == "GET" and p == "/api/desktop/status":
+            st, _ = routes.router("/models", timeout=2)
+            up = st == 200
+            try:
+                loaded, total = _tray_counts() if up else (0, 0)
+            except Exception:
+                loaded, total = 0, 0
+            return self._send(200, {"loaded": loaded, "total": total, "router_up": up})
+        if method == "POST" and p == "/api/desktop/shutdown":
+            stop = bool((body or {}).get("stop_engines"))
+            self._send(200, {"ok": True})
+            threading.Thread(target=_desktop_shutdown, args=(stop,), daemon=True,
+                             name="desktop-shutdown").start()
+            return None
+        return self._send(404, {"error": "not found"})
+
     # -------------------------------------------------------------- dispatch
     def _run(self, handler, req):
         """Call a route handler and write whatever it returns."""
@@ -258,6 +286,8 @@ class H(BaseHTTPRequestHandler):
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()} if query else {}
         if self._vllm_gate(p):
             return
+        if p.startswith("/api/desktop/"):
+            return self._desktop("GET", p, {})
 
         if p in ("/", "/index.html"):
             return self._file("index.html", "text/html; charset=utf-8")
@@ -280,6 +310,8 @@ class H(BaseHTTPRequestHandler):
             return
         if self._vllm_gate(p):
             return
+        if p.startswith("/api/desktop/"):
+            return self._desktop("POST", p, body)
 
         headers = self._headers_lower()
         # Streaming routes own their response, so they can't go in the table.
@@ -435,10 +467,15 @@ def _auto_load(model_id):
         time.sleep(1)
 
 
-def _router_startup(model_id):
+def _router_startup(model_id, start_router=False):
     """Background: re-key a router left running by an older build, give it the
     multi-model pool if that's on, then load the favourite model - in that
     order, so the load lands on the final router."""
+    if start_router and routes.cfg().get("server_bin"):
+        try:    # a script install's run.* starts the router; the desktop app has no run.*
+            routes._watchdog_restart()
+        except Exception as e:
+            print(f"  WARNING: router did not start ({type(e).__name__}: {e})")
     try:
         routes.reconcile_router_auth()
     except Exception:
@@ -451,12 +488,47 @@ def _router_startup(model_id):
         _auto_load(model_id)
 
 
+HTTPD = None
+
+
+def _desktop_shutdown(stop_engines):
+    """Stop cleanly for the desktop shell; a 10 s timer exits regardless."""
+    t = threading.Timer(10, lambda: os._exit(0))
+    t.daemon = True
+    t.start()
+    import stats
+    for obj in (EMBERS_SCHED, stats.TRACKER):
+        try:
+            if obj is not None and hasattr(obj, "stop"):
+                obj.stop()
+        except Exception:
+            pass
+    if stop_engines:
+        try:
+            for mid in list(routes.PROCS.status()):
+                routes.PROCS.stop(mid)
+        except Exception:
+            pass
+        try:
+            import router_ctl
+            router_ctl.stop(routes.cfg()["router_port"])
+        except Exception:
+            pass
+    if HTTPD is not None:
+        HTTPD.shutdown()
+    os._exit(0)
+
+
 def main():
-    global EMBERS_SCHED
+    global EMBERS_SCHED, HTTPD
+    opts = desktopmode.parse(sys.argv)
+    if opts["desktop"]:
+        desktopmode.enter()
+        desktopmode.seed_config(config.CONFIG)
     import stats
     config.migrate()
     c = routes.cfg()
-    port = c["panel_port"]
+    port = opts["port"] if opts["port"] is not None else c["panel_port"]
     print(f"LlamaForge -> http://127.0.0.1:{port}")
     if config.LOAD_ERROR:
         print(f"  WARNING: {config.LOAD_ERROR}")
@@ -487,12 +559,13 @@ def main():
     if c.get("phone_enabled") and c.get("phone_token"):
         import phone      # phone remote: opt-in, token-guarded chat page on the LAN
         phone.start(routes.cfg)
-    try:                    # optional tray icon (no-op unless pystray+pillow present)
-        import tray
-        if tray.available():
-            tray.start(port, _tray_counts)
-    except Exception:
-        pass
+    if not desktopmode.ACTIVE:
+        try:                # optional tray icon (no-op unless pystray+pillow present)
+            import tray
+            if tray.available():
+                tray.start(port, _tray_counts)
+        except Exception:
+            pass
     try:                    # embers: run due jobs in the background (config embers_scheduler)
         from embers.scheduler import Scheduler
         EMBERS_SCHED = Scheduler(routes.cfg, pool=routes.EmbersPool())
@@ -501,18 +574,41 @@ def main():
     except Exception as e:
         print(f"  WARNING: embers scheduler did not start ({type(e).__name__}: {e})")
     routes.GAMEMODE.start()  # idle unless game_mode is on in Setup
-    routes.WATCHDOG.start()  # restarts the router if it crashes (router_watchdog)
+    if not opts["no_router"]:
+        routes.WATCHDOG.start()  # restarts the router if it crashes (router_watchdog)
     slotkeep.sweep(routes.ELASTIC_DIR)  # conversation snapshots a crash left behind
     routes.ELASTIC.start()   # idle unless elastic_vram is on in Setup
-    import threading
-    threading.Thread(target=_router_startup, args=(c.get("auto_load_model"),),
-                     daemon=True, name="router-startup").start()
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), H)
+    if not opts["no_router"]:
+        threading.Thread(target=_router_startup,
+                         args=(c.get("auto_load_model"), desktopmode.ACTIVE),
+                         daemon=True, name="router-startup").start()
+    try:
+        httpd = desktopmode.bind(lambda p: ThreadingHTTPServer(("127.0.0.1", p), H), port, "panel_port")
+    except OSError as e:
+        if desktopmode.ACTIVE:
+            desktopmode.handshake(ready=False, error=f"could not bind the panel port: {e}")
+            sys.exit(1)
+        raise
+    HTTPD = httpd
+    bound = httpd.server_address[1]
+    if bound != c["panel_port"]:
+        desktopmode.PORTS["panel_port"] = bound
     # Only once the port is ours: a second copy that fails to bind must not
     # overwrite the pidfile stop.ps1/.sh use to find the running panel.
     import procs
     procs.write_pid(routes.LOGDIR, "panel", os.getpid())
+    if desktopmode.ACTIVE:
+        import version
+        chat = desktopmode.port(routes.cfg(), "chat_port", 8091)
+        desktopmode.handshake(ready=True, version=version.VERSION,
+                              url=f"http://127.0.0.1:{bound}/",
+                              chat_url=f"http://127.0.0.1:{chat}/", pid=os.getpid())
+        desktopmode.watch_stdin(lambda: _desktop_shutdown(False))
     httpd.serve_forever()
+    if desktopmode.ACTIVE:
+        # shutdown() got here after stopping everything; a normal interpreter
+        # exit would race the stdin-watcher thread for the stdin lock and crash
+        os._exit(0)
 
 
 if __name__ == "__main__":

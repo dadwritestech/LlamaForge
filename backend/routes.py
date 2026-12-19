@@ -35,6 +35,7 @@ import base64
 from builder import BuildManager
 from embers import panel as embers_panel
 import forge_panel
+import desktopmode
 
 # vLLM is managed through WSL2, so the whole vLLM surface is Windows-only.
 VLLM_SUPPORTED = osplat.IS_WIN
@@ -181,7 +182,7 @@ def download_dir():
 def _agent_endpoint(agent):
     c = cfg()
     if agent == "claude-code":
-        return f"http://127.0.0.1:{c['panel_port']}"   # shim binds localhost only
+        return f"http://127.0.0.1:{desktopmode.port(c, 'panel_port', 8090)}"   # shim binds localhost only
     host = router_ctl.lan_ip() if c.get("router_host", "127.0.0.1") != "127.0.0.1" else "127.0.0.1"
     return f"http://{host}:{c['router_port']}/v1"
 
@@ -189,9 +190,9 @@ def _agent_endpoint(agent):
 def _agent_endpoint_for(agent, inject, c=None):
     c = c or cfg()
     if agent == "claude-code":
-        return f"http://127.0.0.1:{c['panel_port']}"
+        return f"http://127.0.0.1:{desktopmode.port(c, 'panel_port', 8090)}"
     if inject:
-        return f"http://127.0.0.1:{c['panel_port']}/v1"
+        return f"http://127.0.0.1:{desktopmode.port(c, 'panel_port', 8090)}/v1"
     return _llama_client_endpoint(c) + "/v1"
 
 
@@ -923,7 +924,7 @@ def get_state(req):
     s["vllm_supported"] = VLLM_SUPPORTED
     s["backends"] = [b.name for b in REGISTRY.enabled()]
     s["active_engine"] = c.get("active_engine", "llamacpp")
-    s["chat_port"] = c.get("chat_port", 8091)
+    s["chat_port"] = desktopmode.port(c, "chat_port", 8091)
     s["config_error"] = config.LOAD_ERROR
     s["version"] = version.VERSION
     s["slots"] = _slots_state(c)
@@ -1303,11 +1304,16 @@ def get_feed(req):
     except Exception as e:
         out["app"] = {"installed": installed, "available": False, "error": str(e)}
     out["app"]["managed"] = installed is not None
+    if desktopmode.ACTIVE:      # the desktop app updates itself; hide the in-panel updater
+        out["app"]["managed"] = False
+        out["app"]["managed_by"] = "desktop"
     out["app"]["job"] = APP_UPDATE.progress()
     return 200, out
 
 
 def post_app_update(req):
+    if desktopmode.ACTIVE:
+        return 200, {"ok": False, "error": "the desktop app updates itself"}
     tag = (req.body or {}).get("tag", "")
     if not APP_UPDATE.start(tag):
         return 200, {"ok": False, "error": "an update is already running"}

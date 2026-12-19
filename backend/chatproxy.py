@@ -19,6 +19,7 @@ the panel either:
 import json, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import desktopmode
 import network_policy
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
@@ -144,7 +145,7 @@ def make_handler(get_cfg):
             self.wfile.write(body)
 
         def _guard(self, c, method):
-            port = c.get("chat_port", 8091)
+            port = desktopmode.port(c, "chat_port", 8091)
             if not host_ok(self.headers.get("Host"), port):
                 self.close_connection = True
                 self._plain(403, {"error": "bad Host header"})
@@ -191,7 +192,8 @@ def make_handler(get_cfg):
             except Exception:
                 return self._plain(502, ROUTER_DOWN_HTML, "text/html; charset=utf-8")
             self.send_response(status)
-            panel = f"http://127.0.0.1:{c['panel_port']} http://localhost:{c['panel_port']}"
+            pp = desktopmode.port(c, "panel_port", 8090)
+            panel = f"http://127.0.0.1:{pp} http://localhost:{pp}"
             for k, v in response_headers(items, panel):
                 self.send_header(k, v)
             if isinstance(resp, bytes):
@@ -231,7 +233,8 @@ def serve(get_cfg):
     import threading
     port = get_cfg().get("chat_port", 8091)
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(get_cfg))
+        httpd = desktopmode.bind(lambda p: ThreadingHTTPServer(("127.0.0.1", p), make_handler(get_cfg)),
+                                 port, "chat_port")
     except OSError as e:
         print(f"  WARNING: chat proxy could not bind 127.0.0.1:{port} ({e})")
         return None
