@@ -7,6 +7,7 @@ import { applyPool } from "./slots.js";
 import * as elastic from "./elastic.js";
 import { idleMarkup } from "./idle.js";
 import { reclaimMarkup, gb } from "./reclaim.js";
+import { npuCardHTML } from "./npu-card.js";
 
 let vllmSetupPoll = null;
 let setupGeneration = 0;
@@ -724,8 +725,9 @@ export async function loadSetup() {
   const generation = invalidateSetup();
   const v = $("#view-setup");
   setHTML(v, `<div class="skel">PROBING SYSTEM...</div>`);
-  const [s, net, vs] = await Promise.all([api("/api/setup"), api("/api/network"), api("/api/vllm/setup"),
-    S.STATE ? null : api("/api/state").then(st => { if (st && !st.error) S.STATE = st; }, () => {})]);
+  const [s, net, vs, , npu] = await Promise.all([api("/api/setup"), api("/api/network"), api("/api/vllm/setup"),
+    S.STATE ? null : api("/api/state").then(st => { if (st && !st.error) S.STATE = st; }, () => {}),
+    api("/api/npu/probe").catch(() => null)]);
   if (!setupViewActive(generation)) return;
   const p = s.prereqs, hw = s.hardware;
   const toolRow = (name, t) => `<div class="kv"><span class="k">${esc(name)}</span>
@@ -799,7 +801,7 @@ export async function loadSetup() {
       ${vs.wsl.present&&!vs.vllm.present?`<div class="actions"><button class="primary" id="btn-vllm-install">Install vLLM (uv, no sudo)</button><span class="msg" id="vllm-inst-msg"></span></div>
       <div class="note">Downloads uv + a standalone Python and installs vLLM into ~/.llamaforge/vllm-venv. Several GB; watch the log.</div>`:""}
       <div class="log" id="vllm-setup-log" style="display:${(vs.setup_job&&vs.setup_job.running)?"":"none"}">${esc(vs.setup_log||"idle")}</div>
-    </div>`));
+    </div>`) + npuCardHTML(npu));
   wireNetwork(net, generation);
   $$("[data-install]", v).forEach(b => b.onclick = async () => {
     b.disabled = true; b.textContent = "installing...";
