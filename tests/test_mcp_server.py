@@ -563,7 +563,21 @@ class ParmanuRun(unittest.TestCase):
         self._orig = M.parmanurun.locate
         M.parmanurun.locate = found
         self.addCleanup(setattr, M.parmanurun, "locate", self._orig)
+        orig_git = M.parmanurun.in_git_repo
+        M.parmanurun.in_git_repo = lambda p: True
+        self.addCleanup(setattr, M.parmanurun, "in_git_repo", orig_git)
         return make(routes, parmanu_runner=runner or self.fake(), **kw)
+
+    def test_refuses_a_cwd_outside_git_before_loading(self):
+        log = []
+        routes = {("POST", "/api/models/load"): lambda b: log.append("load") or {"ok": True}}
+        srv, panel, _ = self.srv(runner=self.fake(log=log), routes=routes)
+        M.parmanurun.in_git_repo = lambda p: False
+        r = call(srv, "parmanu_run", {"task": "t", "model": "cold-4b", "cwd": "D:/nogit"})
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("git repository", text_of(r))
+        self.assertIn("D:/nogit", text_of(r))
+        self.assertEqual(log, [])                         # nothing loaded, nothing run
 
     def test_runs_on_a_loaded_model_and_never_unloads_it(self):
         srv, panel, _ = self.srv(cfg=lambda: dict(CFG, parmanu_bin="/x/anu"))

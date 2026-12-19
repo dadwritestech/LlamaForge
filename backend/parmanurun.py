@@ -31,6 +31,8 @@ PACKAGE = "parmanu"
 INSTALL_HINT = ("parmanu is not installed: run `npm i -g parmanu` "
                 "(see https://github.com/dadwritestech/parmanu), "
                 "or set parmanu_bin in config.json")
+NOT_GIT_HINT = ("parmanu works only inside a git repository, and {cwd} is not in one: "
+                "run `git init` there first, or pass a cwd inside a repo")
 DEFAULT_TIMEOUT = 1800
 MAX_TIMEOUT = 7200
 MAX_TEXT = 50_000
@@ -38,6 +40,18 @@ _ERR_LINE = 300
 _SHIM_EXTS = ("", ".cmd", ".bat", ".ps1")
 _JS_EXTS = (".js", ".mjs", ".cjs")
 _RUN_LINE = re.compile(r"^Run: (\S+)", re.M)
+
+
+def in_git_repo(path):
+    """True if path or a parent holds .git (a dir, or a file for worktrees)."""
+    p = os.path.abspath(path)
+    while True:
+        if os.path.exists(os.path.join(p, ".git")):
+            return True
+        up = os.path.dirname(p)
+        if up == p:
+            return False
+        p = up
 
 
 def _entry(pkg_dir):

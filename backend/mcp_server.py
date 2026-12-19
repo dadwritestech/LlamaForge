@@ -548,14 +548,14 @@ class Server:
              "commands. Blocks until it is done; returns its answer, run id and whether it "
              "could verify its work. If model is named but not loaded, LlamaForge loads it as "
              "a worker and unloads it afterwards (in single-model mode that replaces the "
-             "running model). Without model it uses a loaded one and leaves it loaded. Needs "
-             "parmanu installed: npm i -g parmanu.",
+             "running model). Without model it uses a loaded one and leaves it loaded. cwd must "
+             "be inside a git repository. Needs parmanu installed: npm i -g parmanu.",
              _schema({"task": _prop("string", "What parmanu should do. Self-contained: it sees "
                                     "only this and the files in cwd."),
                       "model": _prop("string", "A model id; loaded for the run if needed "
                                      "(default: a loaded one)."),
-                      "cwd": _prop("string", "Directory parmanu works in (default: where this "
-                                   "MCP server was started)."),
+                      "cwd": _prop("string", "Directory parmanu works in, inside a git repository "
+                                   "(default: where this MCP server was started)."),
                       "timeout_s": _prop("integer", "Give up after this long (default 1800).",
                                          minimum=60, maximum=parmanurun.MAX_TIMEOUT)}, ["task"]),
              {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False},
@@ -791,6 +791,9 @@ class Server:
         bin_ = c.get("parmanu_bin") or ""
         if not parmanurun.locate(bin_):      # fail before loading anything
             raise ToolError(parmanurun.INSTALL_HINT)
+        cwd = a.get("cwd") or os.getcwd()
+        if not parmanurun.in_git_repo(cwd):  # parmanu refuses it; say why before loading
+            raise ToolError(parmanurun.NOT_GIT_HINT.format(cwd=cwd))
         mid, loaded_here = a.get("model"), False
         if mid and not _is_up(find_row(self._state(), mid)):
             self.t_load({"model": mid, "role": "worker"}, ctx)
@@ -799,7 +802,7 @@ class Server:
             row = pick_model(self._state(), mid)
             ctx.progress(f"parmanu is starting on {row['id']}")
             r = self.parmanu_runner(task=a["task"], model=row["id"], endpoint=row["endpoint"],
-                                    cwd=a.get("cwd") or os.getcwd(),
+                                    cwd=cwd,
                                     timeout=a.get("timeout_s", parmanurun.DEFAULT_TIMEOUT),
                                     cancel=ctx.cancel, progress=ctx.progress, parmanu_bin=bin_,
                                     config_path=config.CONFIG)

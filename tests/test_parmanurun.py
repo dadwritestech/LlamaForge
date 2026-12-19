@@ -174,5 +174,21 @@ class Run(unittest.TestCase):
         self.assertIn("not a directory", r["error"])
 
 
+
+class InGitRepo(unittest.TestCase):
+    def test_finds_git_in_self_or_a_parent(self):
+        with tempfile.TemporaryDirectory() as d:
+            sub = os.path.join(d, "a", "b")
+            os.makedirs(sub)
+            self.assertFalse(parmanurun.in_git_repo(sub))
+            os.mkdir(os.path.join(d, ".git"))
+            self.assertTrue(parmanurun.in_git_repo(sub))
+            self.assertTrue(parmanurun.in_git_repo(d))
+
+    def test_git_file_counts_for_worktrees(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, ".git"), "w").write("gitdir: elsewhere\n")
+            self.assertTrue(parmanurun.in_git_repo(d))
+
 if __name__ == "__main__":
     unittest.main()
