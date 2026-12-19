@@ -126,6 +126,26 @@ def cfg():          return config.load()
 def router_base():  return f"http://127.0.0.1:{cfg()['router_port']}"
 
 
+_NPU = None
+
+
+def npu_mgr():
+    """Lazily build the NPU (FastFlowLM) manager from current config."""
+    global _NPU
+    c = cfg()
+    flm = npu_probe.find_flm(c.get("flm_bin", ""))
+    if _NPU is None:
+        _NPU = npu_ctl.Manager(flm, c.get("npu_port", 8082), LOGDIR)
+        _NPU.reconcile()
+    else:
+        _NPU.flm_bin, _NPU.port = flm, c.get("npu_port", 8082)
+    return _NPU
+
+
+def npu_schema():
+    return npu_ctl.schema()
+
+
 def vllm_mgr():
     """Lazily build the vLLM manager from current config."""
     global _VLLM
@@ -653,7 +673,7 @@ from routes_vllm import (  # noqa: E402
     post_vllm_hub_download, post_vllm_hub_register, post_vllm_delete,
 )
 from routes_npu import (  # noqa: E402
-    get_npu_probe,
+    get_npu_probe, get_npu_schema, post_npu_add,
 )
 from routes_clients import (  # noqa: E402
     _truthy, _retrieval_kind, _resolve_model_row, _llama_client_endpoint,
@@ -1224,6 +1244,7 @@ GET_ROUTES = {
     "/api/vllm/setup":        get_vllm_setup,
     "/api/vllm/schema":       get_vllm_schema,
     "/api/npu/probe":         get_npu_probe,
+    "/api/npu/schema":        get_npu_schema,
     "/api/vllm/version":      get_vllm_version,
     "/api/vllm/hub/progress": get_vllm_hub_progress,
     "/api/feed":              get_feed,
@@ -1272,6 +1293,7 @@ POST_ROUTES = {
     "/api/client/config":       post_client_config,
     # engine-agnostic (dispatch on the model's backend)
     "/api/models/load":         post_model_load,
+    "/api/npu/add":             post_npu_add,
     "/api/models/unload":       post_model_unload,
     "/api/models/save":         post_model_save,
     "/api/model/xray/apply":    post_model_xray_apply,
