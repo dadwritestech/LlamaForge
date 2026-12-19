@@ -1,0 +1,97 @@
+# Optional desktop app (desktop/). Runs ONLY on desktop-v* tags or by hand.
+# The normal CI (ci.yml) never needs Rust or Tauri, and script installs never
+# see any of this.
+name: desktop release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # attach installers to a DRAFT release; publishing stays manual
+
+jobs:
+  build:
+    name: desktop / ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            bundles: nsis
+          - name: linux
+            os: ubuntu-22.04
+            bundles: deb,appimage
+          - name: macos-arm64 (experimental)
+            os: macos-14
+            bundles: app,dmg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # only runs stage.py; the app bundles its own pinned CPython
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Linux build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Stage Python + app
+        run: python desktop/scripts/stage.py
+
+      - name: Smoke-test the staged backend
+        run: python desktop/scripts/smoke.py
+
+      - name: Ad-hoc sign bundled Mach-O files
+        if: runner.os == 'macOS'
+        run: |
+          find desktop/staged/python -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \) -print0 |
+            while IFS= read -r -d '' f; do
+              if file "$f" | grep -q Mach-O; then codesign --force --sign - "$f"; fi
+            done
+
+      - name: Build installer
+        working-directory: desktop/src-tauri
+        run: npx --yes @tauri-apps/cli@^2 build --bundles ${{ matrix.bundles }}
+
+      - name: Upload to draft release
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: LlamaForge Desktop ${{ github.ref_name }}
+          body: |
+            Optional desktop app. The script install is still the main way to run LlamaForge.
+            Windows: unsigned, so SmartScreen asks once ("More info" -> "Run anyway").
+            macOS: experimental, ad-hoc signed (right-click -> Open the first time).
+          files: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: ignore

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LlamaForge</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; color: #e6e9f2; }
+  body {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    display: flex; align-items: center; justify-content: center;
+  }
+  main { text-align: center; max-width: 640px; padding: 24px; box-sizing: border-box; width: 100%; }
+  img { width: 96px; height: 96px; display: block; margin: 0 auto 16px; }
+  h1 { font-size: 22px; margin: 0 0 12px; color: #f5a524; font-weight: 600; }
+  h2 { font-size: 18px; margin: 0 0 12px; color: #f5a524; font-weight: 600; }
+  .status { font-size: 14px; color: #aab2c5; }
+  .cursor {
+    display: inline-block; width: 0.6em; height: 1em; background: #f5a524;
+    vertical-align: text-bottom; margin-left: 4px; animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  pre {
+    text-align: left; white-space: pre-wrap; word-break: break-word;
+    background: #070b16; border: 1px solid #1c2440; border-radius: 6px;
+    padding: 12px; max-height: 260px; overflow: auto; font-size: 13px; color: #e6e9f2;
+  }
+  .buttons { margin-top: 16px; display: flex; gap: 12px; justify-content: center; }
+  button {
+    font-family: inherit; font-size: 14px; padding: 8px 18px; border-radius: 6px;
+    border: 1px solid #f5a524; background: transparent; color: #f5a524; cursor: pointer;
+  }
+  button:hover { background: #f5a524; color: #0b1020; }
+</style>
+</head>
+<body>
+<main id="app">
+  <img src="logo.png" alt="LlamaForge logo">
+  <h1>LlamaForge</h1>
+  <div id="view"></div>
+</main>
+<script>
+(function () {
+  var view = document.getElementById("view");
+
+  function clear() {
+    while (view.firstChild) view.removeChild(view.firstChild);
+  }
+
+  function el(tag, attrs, text) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      for (var k in attrs) node.setAttribute(k, attrs[k]);
+    }
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function invoke(cmd) {
+    if (window.__TAURI__ && window.__TAURI__.core) {
+      window.__TAURI__.core.invoke(cmd).catch(function (e) {
+        console.error(cmd + " failed", e);
+      });
+    }
+  }
+
+  function renderStarting() {
+    clear();
+    var status = el("div", { class: "status" }, "Starting LlamaForge");
+    status.appendChild(document.createTextNode("\u2026 "));
+    status.appendChild(el("span", { class: "cursor" }));
+    view.appendChild(status);
+  }
+
+  function renderFailure(heading, text) {
+    clear();
+    view.appendChild(el("h2", null, heading));
+    view.appendChild(el("pre", null, text));
+    var buttons = el("div", { class: "buttons" });
+    var retry = el("button", { type: "button" }, "Retry");
+    retry.addEventListener("click", function () { invoke("retry"); });
+    var logs = el("button", { type: "button" }, "Open logs");
+    logs.addEventListener("click", function () { invoke("open_logs"); });
+    buttons.appendChild(retry);
+    buttons.appendChild(logs);
+    view.appendChild(buttons);
+  }
+
+  function decode(raw) {
+    try {
+      return decodeURIComponent(raw);
+    } catch (e) {
+      return raw;
+    }
+  }
+
+  function render() {
+    var hash = window.location.hash || "";
+    if (hash.indexOf("#error=") === 0) {
+      renderFailure("LlamaForge could not start", decode(hash.slice("#error=".length)));
+    } else if (hash.indexOf("#crash=") === 0) {
+      renderFailure("LlamaForge stopped unexpectedly", decode(hash.slice("#crash=".length)));
+    } else {
+      renderStarting();
+    }
+  }
+
+  window.addEventListener("hashchange", render);
+  render();
+})();
+</script>
+</body>
+</html>

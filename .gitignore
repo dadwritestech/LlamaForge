@@ -54,3 +54,10 @@ engines/
 # template doctor overrides (tmpldoctor.py)
 chat-templates/
 reupload.json
+
+# desktop app build outputs
+desktop/staged/
+desktop/.cache/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/_brief/
