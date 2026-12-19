@@ -4,6 +4,7 @@ Stdlib only. Modules: templates (blueprints), verify (evidence checks),
 wikifs (the wiki folder), store (sqlite index), sources (read-only inputs),
 llm (router client), prompts (wording + schemas), jobs (ingest/brief/lint).
 """
+import paths
 import os
 
 import config
@@ -20,9 +21,9 @@ def reserved_name(s):
 
 
 def embers_dir(cfg=None):
-    """Where ember data lives: config "embers_dir", default <ROOT>/embers."""
+    """Where ember data lives: config "embers_dir", default <data root>/embers."""
     cfg = cfg if cfg is not None else config.load()
     v = cfg.get("embers_dir") if isinstance(cfg, dict) else None
     if not (isinstance(v, str) and v.strip()):      # unset, or not a path at all: the default
-        v = os.path.join(config.ROOT, "embers")
+        v = paths.data("embers")
     return config._abs(v)

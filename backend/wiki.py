@@ -4,6 +4,7 @@ profiles selected per model, for injection (proxy) or export (agent files).
 Pure stdlib. compose(active_profile(model_id)) is the single value both
 delivery paths consume. Doc names are sanitized so they never escape wiki_dir.
 """
+import paths
 import os
 import shutil
 
@@ -11,7 +12,7 @@ import config
 
 
 def _dir():
-    return config.load().get("wiki_dir") or os.path.join(config.ROOT, "wiki")
+    return config.load().get("wiki_dir") or paths.data("wiki")
 
 
 def _safe_name(name):

@@ -6,12 +6,13 @@ yours, on your prompts, on your GPUs. Pure stdlib.
 The routes in routes.py do the I/O (loading models, calling the router); this
 module is the parts worth testing on their own: Elo, the board file, the
 request body and reading the reply."""
+import paths
 import json, os, threading
 
 import atomicio
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ARENA_FILE = os.path.join(ROOT, "arena.json")
+ARENA_FILE = paths.data("arena.json")
 
 START = 1000.0
 K = 32

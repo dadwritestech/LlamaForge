@@ -11,6 +11,7 @@ Two references, both fetched on demand:
           sometimes fix templates on purpose.
 The fix is llama.cpp's --chat-template-file pointing at a saved copy; the GGUF
 is never edited. Pure stdlib."""
+import paths
 import difflib
 import json
 import os
@@ -23,7 +24,7 @@ import gguf
 HF = "https://huggingface.co"
 UA = {"User-Agent": "LlamaForge/1.0 (+local model manager)"}
 CAP = 64 * 1024 * 1024        # most header bytes streamed; vocab+merges are a few MB
-DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "chat-templates")
+DIR = paths.data("chat-templates")
 _REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
 LAST = {}                     # normcase(path) -> {"repo": text, "base": text} from the last check
 

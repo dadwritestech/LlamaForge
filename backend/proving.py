@@ -6,6 +6,7 @@ answer. Model output is only ever compared, never run. Fifteen tasks is a
 smoke test, not a benchmark: it says which of *your* models gets *these* right
 on *your* GPUs, and how fast.
 """
+import paths
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from datetime import datetime, timedelta
 import atomicio
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROVING_FILE = os.path.join(ROOT, "proving.json")
+PROVING_FILE = paths.data("proving.json")
 MAX_TOKENS = 4096  # per answer; runs are overnight, so thinking models get room to finish
 MAX_KEEP = 300  # characters of each answer kept, so the user can see why it failed
 UNTIL = "06:00"  # an overnight run may start from the set time until this

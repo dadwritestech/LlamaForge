@@ -12,6 +12,7 @@ quoting, no command-line length limit, not visible in the process list.
 pi exits 0 even when every request failed, so the outcome is read from its
 JSONL events (--mode json), never from the exit code alone.
 """
+import paths
 import json
 import os
 import shutil
@@ -26,7 +27,7 @@ import config
 IS_WIN = os.name == "nt"
 _NO_WINDOW = 0x08000000
 PACKAGE = ("@earendil-works", "pi-coding-agent")
-MANAGED_DIR = os.path.join(config.ROOT, "agents", "pi")     # piinstall's npm --prefix
+MANAGED_DIR = paths.data("agents", "pi")     # piinstall's npm --prefix
 PROVIDER = "llamaforge"
 KEY_ENV = "LLAMAFORGE_API_KEY"
 MAX_TEXT = 50_000

@@ -18,6 +18,7 @@ content_type. Raising ApiError(status, message) produces {"error": message}.
 Streaming responses (the Anthropic and OpenAI SSE proxies) are not in these
 tables: they write to the socket themselves and stay in server.py.
 """
+import paths
 from datetime import date
 import contextlib, json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error, urllib.parse
 
@@ -40,7 +41,7 @@ VLLM_SUPPORTED = osplat.IS_WIN
 
 ROOT    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB     = os.path.join(ROOT, "web")
-LOGDIR  = os.path.join(ROOT, "logs")
+LOGDIR  = paths.data("logs")
 # Each engine records the binary its own build produced (see _record_server_bin).
 # Resolved at call time, so the helper can live further down with its siblings.
 BUILDER_LLAMA   = BuildManager(LOGDIR, "build",
@@ -174,7 +175,7 @@ def download_dir():
     c = cfg()
     if c.get("model_dirs"):
         return os.path.join(c["model_dirs"][0], "LlamaForge-downloads")
-    return os.path.join(ROOT, "models")
+    return paths.data("models")
 
 
 def _agent_endpoint(agent):
@@ -3019,7 +3020,7 @@ def post_wiki_export(req):
 # ============================================================ prebuilt engine
 # Official ggml-org binaries: the no-compiler path (see prebuilt.py).
 
-ENGINES_DIR = os.path.join(ROOT, "engines", "llama.cpp")
+ENGINES_DIR = paths.data("engines", "llama.cpp")
 
 
 def _activate_prebuilt(sbin):
@@ -3040,7 +3041,7 @@ def _activate_prebuilt(sbin):
         return ok, err
 
 
-PREBUILT = prebuilt.Installer(ROOT, LOGDIR, on_installed=_activate_prebuilt)
+PREBUILT = prebuilt.Installer(paths.data_root(), LOGDIR, on_installed=_activate_prebuilt)
 def _protected_installs():
     """Install dirs pruning must keep: the ones a launch profile or a model pins."""
     installs = prebuilt.list_installs(ENGINES_DIR)
@@ -3143,7 +3144,7 @@ def post_engine_prebuilt_use(req):
 # ============================================================ try a llama.cpp PR
 # Build ggml-org/llama.cpp PR #N into ENGINES_DIR as a pin target (see prtry.py).
 
-PRTRY = prtry.PrBuilder(ENGINES_DIR, os.path.join(ROOT, "engines", "prwork"), LOGDIR)
+PRTRY = prtry.PrBuilder(ENGINES_DIR, paths.data("engines", "prwork"), LOGDIR)
 
 
 def _pr_installs():
@@ -3648,7 +3649,7 @@ POST_ROUTES = {
 # Built last: backends.Registry captures this module as its dependency bundle,
 # so every helper it reaches for must already be defined.
 REGISTRY = backends.Registry(sys.modules[__name__])
-SLOTS = slotctl.SlotManager(sys.modules[__name__], os.path.join(ROOT, "footprints.json"))
+SLOTS = slotctl.SlotManager(sys.modules[__name__], paths.data("footprints.json"))
 # Models pinned to another build, each in its own llama-server. Adopting the
 # ones a previous panel left running is server.main()'s job (PROCS.reconcile()).
 PROCS = slotproc.Manager(LOGDIR)
@@ -4324,7 +4325,7 @@ POST_ROUTES["/api/proving/schedule"] = post_proving_schedule
 # ---------------------------------------------------------------- local Batch API
 # OpenAI's /v1/files + /v1/batches, run against the router one request at a time
 # (see batchrun). Same auth as /v1/chat/completions. Nothing records who asked.
-BATCH_DIR = os.path.join(ROOT, "batches")
+BATCH_DIR = paths.data("batches")
 
 
 def _batch_busy():

@@ -3,12 +3,13 @@
 All machine-specific paths live in config.json so the project is portable:
 nothing is hardcoded. On a fresh machine, bootstrap writes config.json.
 """
+import paths
 import copy, json, os, re, threading
 
 import atomicio, gguf, network_policy
 
 ROOT      = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG    = os.path.join(ROOT, "config.json")
+CONFIG    = paths.data("config.json")
 PRESET_ENGINES = ("llamacpp", "ikllama")
 
 # The dashboard is a ThreadingHTTPServer with background workers (stats poller,
@@ -26,7 +27,7 @@ DEFAULTS = {
     "llama_src":   "",                       # git checkout of llama.cpp
     "build_dir":   "",                       # cmake build dir (usually <src>/build)
     "server_bin":  "",                       # path to llama-server(.exe)
-    "models_ini":  os.path.join(ROOT, "models.ini"),
+    "models_ini":  paths.data("models.ini"),
     "model_dirs":  [],                       # directories to scan for GGUFs
     "router_port": 8080,
     "panel_port":  8090,
@@ -233,7 +234,7 @@ _INI_LOCK = threading.RLock()
 _WIN_ABS = re.compile(r"^[A-Za-z]:[\\/]|^\\\\|^//")
 
 def _abs(p):
-    """Anchor a configured path to the repo root, unless it is already absolute.
+    """Anchor a configured path to the data root, unless it is already absolute.
 
     The router is spawned detached and is handed this path as an argument, so it
     resolves any relative value against *its* CWD - whatever directory the user
@@ -249,7 +250,7 @@ def _abs(p):
         return p
     if os.path.isabs(p) or _WIN_ABS.match(p):
         return p
-    return os.path.normpath(os.path.join(ROOT, p))
+    return os.path.normpath(os.path.join(paths.data_root(), p))
 
 def ini_path(engine=None):
     """The selected (or active) engine's models.ini, as an absolute path.
