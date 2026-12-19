@@ -11,7 +11,7 @@ Tags map to GGUF files in models.json next to this file (gitignored; copy
 models.example.json) or the file named by $FAKE_FLM_MODELS. The llama-server
 binary is $FAKE_FLM_LLAMA, else `server_bin` from the repo's config.json.
 Pure stdlib."""
-import argparse, ctypes, json, os, socket, subprocess, sys, threading, time
+import argparse, ctypes, json, os, signal, socket, subprocess, sys, threading, time
 import urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -20,6 +20,8 @@ VERSION = "FLM v1.0.13-fake-cpu"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
+# Upstream is always 127.0.0.1: never route it through $HTTP_PROXY.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 # ---------- pure helpers ----------
@@ -148,6 +150,12 @@ def make_server(host, port, tag, upstream, ready_fn, quiet=True):
                 {"id": tag, "object": "model", "owned_by": "fake-flm-cpu"}]})
 
         def do_POST(self):
+            # Drain the body before ANY reply: closing with unread bytes can RST
+            # the socket, so the client sees a reset instead of our 403/404/503.
+            try:
+                raw = self.rfile.read(max(0, int(self.headers.get("Content-Length") or 0)))
+            except ValueError:
+                raw = None
             if not self._guard():
                 return
             if self.path.split("?")[0] != "/v1/chat/completions":
@@ -155,7 +163,9 @@ def make_server(host, port, tag, upstream, ready_fn, quiet=True):
             if not ready_fn():
                 return self._json(503, {"error": {"message": "model loading"}})
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                if raw is None:
+                    raise ValueError
+                body = json.loads(raw)
                 if not isinstance(body, dict):
                     raise ValueError
             except ValueError:
@@ -164,9 +174,10 @@ def make_server(host, port, tag, upstream, ready_fn, quiet=True):
                                          data=prepare_request(body),
                                          headers={"Content-Type": "application/json"})
             try:
-                resp = urllib.request.urlopen(req, timeout=600)
+                resp = _OPENER.open(req, timeout=600)
             except urllib.error.HTTPError as e:
-                data = e.read()
+                with e:
+                    data = e.read()
                 self.send_response(e.code)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -251,7 +262,7 @@ def _upstream_ready(proc, upstream):
     if proc.poll() is not None:
         return False
     try:
-        with urllib.request.urlopen(upstream + "/health", timeout=2) as r:
+        with _OPENER.open(upstream + "/health", timeout=2) as r:
             return r.status == 200
     except Exception:
         return False
@@ -305,8 +316,14 @@ def main(argv=None):
         child.wait()
         os._exit(3)
 
+    # POSIX stops us with SIGTERM; make it unwind so `finally` stops llama-server.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     threading.Thread(target=watch, daemon=True).start()
-    srv = make_server(a.host, a.port, a.tag, upstream, ready, quiet=a.quiet)
+    try:
+        srv = make_server(a.host, a.port, a.tag, upstream, ready, quiet=a.quiet)
+    except BaseException:            # port taken etc.: don't orphan llama-server
+        child.terminate()
+        raise
     print(f"fake flm: {a.tag} on CPU via llama.cpp, http://{a.host}:{a.port}", flush=True)
     try:
         srv.serve_forever()
