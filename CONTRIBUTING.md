@@ -31,6 +31,15 @@ One of them fails the build if a view calls the native `confirm()`, `prompt()` o
 `python backend/server.py` starts the panel on port 8090. It renders even with no
 engine running, which is handy for UI work.
 
+## Backend layout
+`backend/server.py` is the HTTP handler. It dispatches through the route tables in
+`backend/routes.py`, which also holds shared state and helpers. The handlers live in
+per-area modules (`routes_hub.py`, `routes_slots.py`, `routes_batch.py`, ...). Each one
+does `import routes as R` and reaches shared names as `R.<name>`, so a test that patches
+`routes.<name>` still reaches them. In those modules: no module-level state, no `global`,
+use `vars(R)` rather than `globals()`, and add new handlers to the import block in
+`routes.py`.
+
 ## The optional desktop app
 `desktop/` holds an optional Tauri v2 shell around the same `backend/` and `web/`.
 You never need it: the tests, CI and the script install don't touch Rust. Two tiers:

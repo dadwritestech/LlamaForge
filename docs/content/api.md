@@ -6,7 +6,7 @@ order: 3
 
 # HTTP API
 
-The LlamaForge dashboard backend (`backend/server.py`) listens on `panel_port` (default `8090`) and serves the web UI, the `/api/*` management API, and two agent-facing, provider-compatible chat endpoints. The `/api/*` routes below are the `GET_ROUTES` and `POST_ROUTES` tables in `backend/routes.py`; `backend/server.py` holds the HTTP handler and serves `/v1/messages`, `/v1/chat/completions`, `/web/*` and `/docs/img/*` itself.
+The LlamaForge dashboard backend (`backend/server.py`) listens on `panel_port` (default `8090`) and serves the web UI, the `/api/*` management API, and two agent-facing, provider-compatible chat endpoints. The `/api/*` routes below are the `GET_ROUTES` and `POST_ROUTES` tables in `backend/routes.py` (the handlers themselves live in per-area modules, `backend/routes_*.py`); `backend/server.py` holds the HTTP handler and serves `/v1/messages`, `/v1/chat/completions`, `/web/*` and `/docs/img/*` itself.
 
 `/api/*` request/response bodies are JSON. Every JSON response has
 `Cache-Control: no-store`.

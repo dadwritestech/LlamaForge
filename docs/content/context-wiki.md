@@ -43,8 +43,8 @@ There are two ways the composed text reaches an agent:
 | Profiles | `backend/wiki.py` `get_profiles()` / `save_profile()` / `delete_profile()` | Stored in config key `wiki_profiles`: `{name: {docs: [...], description: ...}}`. |
 | Compose | `backend/wiki.py` `compose(profile_name)` | Joins each listed doc as `## <name>\n\n<text>`, in profile order; skips blank docs; returns `""` for unknown/empty profile. |
 | Active selection | `backend/wiki.py` `active_profile()` / `set_active()` | Config key `wiki_active`, a `{model_id: profile_name}` map. |
-| Anthropic injection | `backend/routes.py` `_inject_anthropic_system()`, used by `_anthropic_messages()` (routes.py) and `_anthropic_stream()` (server.py) | Prepends composed text to the Anthropic `system` field; no-op when composed text is empty. |
-| OpenAI injection | `backend/routes.py` `_inject_openai_system()`, used by the `/v1/chat/completions` handler in `server.py` | Prepends composed text to the first `system` message, or inserts one; no-op when composed text is empty. |
+| Anthropic injection | `backend/routes_anthropic.py` `_inject_anthropic_system()`, used by `_anthropic_messages()` (same module) and `_anthropic_stream()` (server.py) | Prepends composed text to the Anthropic `system` field; no-op when composed text is empty. |
+| OpenAI injection | `backend/routes_anthropic.py` `_inject_openai_system()`, used by the `/v1/chat/completions` handler in `server.py` | Prepends composed text to the first `system` message, or inserts one; no-op when composed text is empty. |
 | Export | `backend/wiki.py` `export_agent_file()` | Marker-delimited region `<!-- llamaforge:start -->` / `<!-- llamaforge:end -->`; replaces the region if present, appends if not; backs up the original once to `<path>.llamaforge.bak`. |
 
 ## Troubleshooting
