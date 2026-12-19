@@ -8,6 +8,7 @@ import json
 import os
 import queue
 import shutil
+import signal
 import socket
 import socketserver
 import subprocess
@@ -219,7 +220,7 @@ class DesktopProcessTest(unittest.TestCase):
         self.stderr_path = os.path.join(self.tmp, "stderr.log")
         self.stderr_file = open(self.stderr_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
-            [sys.executable, "-I", "-X", "utf8", SERVER, "--desktop",
+            [sys.executable, "-I", "-X", "utf8", "-X", "faulthandler", SERVER, "--desktop",
              "--data-dir", self.tmp, "--port", "0", "--no-router"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.stderr_file, env=env)
         self.lines = queue.Queue()
@@ -229,11 +230,29 @@ class DesktopProcessTest(unittest.TestCase):
                 self.lines.put(raw.decode("utf-8", "replace").rstrip("\r\n"))
         threading.Thread(target=reader, daemon=True).start()
 
+    def _diagnose(self):
+        """On a hang, make the child dump every thread's stack (faulthandler
+        on SIGABRT, POSIX) and return its stderr for the failure message."""
+        alive = self.proc.poll() is None
+        if alive and hasattr(signal, "SIGABRT"):
+            try:
+                os.kill(self.proc.pid, signal.SIGABRT)
+                self.proc.wait(timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        self.stderr_file.flush()
+        try:
+            with open(self.stderr_path, encoding="utf-8", errors="replace") as f:
+                err = f.read()[-6000:]
+        except OSError as e:
+            err = "(stderr unreadable: %s)" % e
+        return "; alive=%s rc=%s; stderr:\n%s" % (alive, self.proc.returncode, err)
+
     def _handshake(self):
         try:
             line = self.lines.get(timeout=30)
         except queue.Empty:
-            self.fail("no handshake line within 30 s; stderr in " + self.stderr_path)
+            self.fail("no handshake line within 30 s" + self._diagnose())
         return json.loads(line)
 
     def _request(self, port, method, path, headers=None, body=None):
