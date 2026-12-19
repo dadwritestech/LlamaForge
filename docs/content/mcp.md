@@ -29,6 +29,7 @@ LlamaForge ships an MCP server, so Claude Code, Codex or any MCP client can driv
 | `download_progress` | Progress of the current or last download. |
 | `ask` | One prompt to a loaded local model, no tools. |
 | `pi_run` | Hands a whole task to [pi](https://github.com/earendil-works/pi) (Mario Zechner's MIT coding agent) running on a loaded model, and returns its final answer. |
+| `parmanu_run` | Hands a whole task to [parmanu](https://github.com/dadwritestech/parmanu), a coding-agent harness built for small local models. It plans, runs your checks and works in `cwd` (inside a git repository) with full tools, shell included. Name a `model` that isn't loaded and LlamaForge loads it for the run, then unloads it. Needs `npm i -g parmanu`. Returns the answer, a run id and whether parmanu could verify its work. |
 | `forge_start` | Starts an [Auto-Forge](autoforge.md) run on one model: it measures GPU placements, KV cache types and drafters and keeps the fastest. It unloads every model for the run, so the description tells the agent to ask you first. |
 | `forge_status` | The run's stage and the top five setups (tokens/s, VRAM, context). Once it's done, the before/after numbers and a postable summary with no paths, keys or hosts in it. |
 | `forge_apply` | Writes the winning setup to the model. The agent only calls it when you say so. |
@@ -63,5 +64,7 @@ None of them contain secrets; the server reads the router key from `config.json`
 - **Every tool fails to connect**: the panel isn't running, or it's on a different port than `config.json` says. Start LlamaForge and try again.
 - **`pi_run` says pi isn't installed**: install it from **Setup → pi coding agent**.
 - **`pi_run` times out in Codex**: raise `tool_timeout_sec` in the Codex config.
+- **`parmanu_run` says parmanu isn't installed**: run `npm i -g parmanu`.
+- **`parmanu_run` refuses the folder**: `cwd` has to be inside a git repository; run `git init` there first.
 
 See also [Connect an Agent](agents.md), [Embers](embers.md) and [HTTP API](api.md).

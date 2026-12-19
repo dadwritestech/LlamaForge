@@ -56,7 +56,7 @@ LlamaForge 直接运行 **llama.cpp 官方发布版本**（也可以是你自己
 | Hugging Face 上任意 GGUF，下载前按你的显存评估 | ✅（粗略估计） | ✅ | 可拉取 GGUF，无适配评估 |
 | OpenAI + Anthropic 兼容 API | ✅，另有 Claude Code / Codex / pi.dev 一键配置 | ✅ | ✅ |
 | 后端依赖 | 无（仅 Python 标准库） | – | – |
-| 原生桌面应用 | ❌ 在浏览器里运行 | ✅ | ✅ |
+| 原生桌面应用 | 可选预览版（Windows、Linux）；否则在浏览器里运行 | ✅ | ✅ |
 | 成熟度 | **早期预览** | 成熟 | 成熟 |
 
 <sub>截至 2026 年 10 月，就我们所知。发现有误？非常欢迎提 PR 修正这张表。</sub>
@@ -104,7 +104,8 @@ Open WebUI **Documents** 设置。
 - 加载/卸载接口让智能体可以按需切换模型。
 - **MCP 服务器**（stdio，`backend/mcp_server.py`）：Claude Code、Codex 或任何 MCP 客户端都能查看已加载的模型、
   加载和卸载模型、检查是否放得下、从 Hugging Face 拉取 GGUF，还能把整个任务交给运行在本地模型上的
-  [pi](https://github.com/earendil-works/pi)（`pi_run`）。在 **Setup -> MCP server** 下一行命令即可配置，例如
+  [pi](https://github.com/earendil-works/pi)（`pi_run`），或交给专为小模型打造的
+  [parmanu](https://github.com/dadwritestech/parmanu)（`parmanu_run`）。在 **Setup -> MCP server** 下一行命令即可配置，例如
   `claude mcp add --scope user llamaforge -- python <LlamaForge>/backend/mcp_server.py`。
 
 ## 截图
@@ -136,6 +137,15 @@ powershell -ExecutionPolicy Bypass -File bootstrap.ps1   # Windows
 ```
 
 bootstrap 脚本会检查 Python 和 Git（安装任何东西之前都会先询问），写入 `config.json` 并打开面板。
+</details>
+
+<details><summary>可选：桌面应用（预览版）</summary>
+
+比起浏览器标签页，更想要一个独立窗口和托盘图标？可选的 **LlamaForge Desktop**
+应用包装的是同一个面板，并自带 Python。安装包在
+[桌面版发布页](https://github.com/dadwritestech/LlamaForge/releases?q=desktop-v&expanded=true)
+（Windows `.exe`，Linux `.deb` / `.AppImage`；macOS 为实验性）。它有自己独立的设置和模型，与脚本安装互不影响。
+Windows 版本未签名，SmartScreen 会询问一次（**更多信息** > **仍要运行**）。上面的一行命令仍是主要安装方式，不受任何影响。
 </details>
 
 **日常使用：** 从开始菜单/应用菜单打开 **LlamaForge**，或运行 `llamaforge`。

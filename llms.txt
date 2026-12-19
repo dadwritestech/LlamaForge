@@ -5,6 +5,7 @@
 - Install with one line (`install.ps1` on Windows, `install.sh` on Linux/macOS): no admin, no compiler. Then click **Install llama.cpp** in the dashboard, which fetches the official release for your GPU (CUDA, Vulkan, Metal or CPU).
 - Three local services: the dashboard on `http://127.0.0.1:8090` (loopback only), the llama.cpp router on `http://127.0.0.1:8080` (OpenAI-compatible API at `/v1`, always behind an API key), and llama.cpp's chat UI on `http://127.0.0.1:8091`. The dashboard also serves Anthropic- and OpenAI-compatible endpoints for coding agents, plus an MCP server.
 - The backend is pure Python standard library. Per-model settings are every flag the installed `llama-server --help` lists, parsed live, so they follow the llama.cpp version you run. It also drives ik_llama.cpp builds and, on Windows, vLLM in WSL2.
+- An optional desktop app (preview, Windows and Linux) wraps the same dashboard in a window with a tray icon; the one-line install stays the main path.
 - Early preview, MIT. Windows + NVIDIA is the most-tested path; Linux and macOS pass CI but have had little real-hardware use.
 
 ## Getting started

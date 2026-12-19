@@ -6,7 +6,7 @@ order: 1
 
 # config.json Reference
 
-`config.json` lives at the repository root and holds every machine-specific setting LlamaForge needs — nothing is hardcoded into the source. It is created by the bootstrap scripts on first run and updated by the dashboard (`POST /api/config`, `POST /api/network`) as you use it. `backend/config.py` defines the defaults; any key missing from the file on disk falls back to its default at load time.
+`config.json` lives in the data folder (the repository root unless you start the server with `--data-dir <path>` or set `LLAMAFORGE_DATA_DIR`; see below) and holds every machine-specific setting LlamaForge needs — nothing is hardcoded into the source. It is created by the bootstrap scripts on first run and updated by the dashboard (`POST /api/config`, `POST /api/network`) as you use it. `backend/config.py` defines the defaults; any key missing from the file on disk falls back to its default at load time.
 
 ## Keys
 
@@ -95,6 +95,10 @@ unchanged; manual model overrides remain in `models.ini`. Older flat binding
 maps are migrated to the engine that was active when they were saved.
 
 ## Loading and saving
+
+### Where LlamaForge writes
+
+Everything LlamaForge writes goes into one data folder: `config.json`, `models.ini`, `logs/`, `engines/`, `models/`, the state `*.json` files, Embers, the context wiki, voices and chat templates. By default that is the install folder, so a git checkout or script install behaves as it always has. `python backend/server.py --data-dir <path>` (or the `LLAMAFORGE_DATA_DIR` environment variable) moves it elsewhere; `backend/paths.py` resolves it before any other module computes a path. The optional desktop app uses this to keep its data in your user profile, apart from a script install.
 
 `config.load()` deep-copies `DEFAULTS` and overlays whatever is present in `config.json` on disk, so a config file written before a new key was added still works — the new key simply falls back to its default. `config.save()` writes the full in-memory dict back to disk as indented JSON.
 

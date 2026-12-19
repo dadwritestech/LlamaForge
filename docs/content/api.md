@@ -241,6 +241,15 @@ Only reachable when vLLM support is available on the host (`_vllm_gate`).
 | GET | `/api/docs/page` | Rendered HTML for one page (query param `slug`); 404 if the slug doesn't exist. |
 | GET | `/docs/img/<name>` | Serve an image referenced from a docs page, path-safety-checked by `docs._safe_img`. |
 
+## Desktop app
+
+Only when the server runs with `--desktop` (the optional desktop app starts it that way); otherwise these 404. Every call needs the `X-LlamaForge-Desktop` token the app set in `LLAMAFORGE_DESKTOP_TOKEN`, or it gets 403.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/desktop/status` | Router up or down and loaded / total model counts, for the tray. |
+| POST | `/api/desktop/shutdown` | Shut the backend down; `{"stop_engines": true}` also stops the router and its models. |
+
 ## Static / UI
 
 | Method | Path | Purpose |

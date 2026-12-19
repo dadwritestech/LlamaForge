@@ -66,7 +66,7 @@ every server flag instead of a curated subset.
 | Any GGUF from Hugging Face, rated for your VRAM before download | ✅ (a rough estimate) | ✅ | pulls GGUFs, no fit rating |
 | OpenAI + Anthropic-compatible API | ✅, plus one-click Claude Code / Codex / pi.dev config | ✅ | ✅ |
 | Backend dependencies | none (Python stdlib) | – | – |
-| Native desktop app | ❌ runs in your browser | ✅ | ✅ |
+| Native desktop app | optional preview (Windows, Linux); otherwise your browser | ✅ | ✅ |
 | Maturity | **early preview** | mature | mature |
 
 <sub>As of October 2026, to the best of our knowledge. Spot something wrong? A PR to fix this table is very welcome.</sub>
@@ -117,7 +117,8 @@ the Open WebUI **Documents** settings for RAG.
 - Load/unload endpoints let an agent swap models on demand.
 - **MCP server** (stdio, `backend/mcp_server.py`): Claude Code, Codex or any MCP client can see what's loaded,
   load and unload models, check what fits, pull GGUFs from Hugging Face, and hand a whole task to
-  [pi](https://github.com/earendil-works/pi) running on a loaded local model (`pi_run`). One-line setup under
+  [pi](https://github.com/earendil-works/pi) running on a loaded local model (`pi_run`), or to [parmanu](https://github.com/dadwritestech/parmanu),
+  a harness built for small models (`parmanu_run`). One-line setup under
   **Setup -> MCP server**, e.g. `claude mcp add --scope user llamaforge -- python <LlamaForge>/backend/mcp_server.py`.
 - **Agent skill**: `npx skills add dadwritestech/LlamaForge` (or the Claude Code plugin) teaches your coding agent the
   rest: what fits your GPUs, downloading, Auto-Forge, handing it grunt work. Your coding agent, on your own GPU.
