@@ -41,6 +41,7 @@ import wsl, vllm_ctl, vllm_registry, vllm_setup, vllm_job, vllm_hub, vllm_downlo
 import gguf, diag, backends, prebuilt, version, slots, slotctl, slotproc, builds, compat
 import idle, reclaim, tmpldoctor, samplers, reupload, mcp_server, ollama, piinstall, tts, logfiles, loadprog, gamemode, footprint, elastic, slotkeep
 import service, prices, payback
+import npu_probe, npu_registry, npu_ctl, npu_proxy
 import claudelaunch, rigcard, watchdog, phone, arena, proving, prtry, prbench, batchapi, batchrun, stt, xray
 import base64
 from builder import BuildManager
@@ -651,6 +652,9 @@ from routes_vllm import (  # noqa: E402
     post_vllm_save, post_vllm_update, post_vllm_hub_search, post_vllm_hub_info,
     post_vllm_hub_download, post_vllm_hub_register, post_vllm_delete,
 )
+from routes_npu import (  # noqa: E402
+    get_npu_probe,
+)
 from routes_clients import (  # noqa: E402
     _truthy, _retrieval_kind, _resolve_model_row, _llama_client_endpoint,
     post_client_config, _resolve_agent_request, post_agent_config, post_agent_apply,
@@ -1014,6 +1018,8 @@ CONFIG_WRITABLE = {
     "auto_load_model":         _v_str,
     "wsl_distro":              _v_str,
     "vllm_port":               _v_port,
+    "npu_port":                _v_port,
+    "flm_bin":                 _v_str,
     "model_dirs":              _v_dirs,
     "anthropic_default_model": _v_str,
     "anthropic_shim_enabled":  _v_bool,
@@ -1217,6 +1223,7 @@ GET_ROUTES = {
     "/api/vllm/log":          get_vllm_log,
     "/api/vllm/setup":        get_vllm_setup,
     "/api/vllm/schema":       get_vllm_schema,
+    "/api/npu/probe":         get_npu_probe,
     "/api/vllm/version":      get_vllm_version,
     "/api/vllm/hub/progress": get_vllm_hub_progress,
     "/api/feed":              get_feed,
