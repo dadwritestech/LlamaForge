@@ -41,6 +41,7 @@ DEFAULTS = {
     "wsl_distro":  "",                        # WSL distro that runs vLLM ("" = auto-pick default)
     "vllm_port":   8081,                      # port vLLM serves on (WSL localhost-forwarded to Windows)
     "npu_port":    8082,                      # FastFlowLM (NPU engine) serves here, 127.0.0.1 only
+    "cpu_port":    8083,                      # CPU engine (llama-server, -dev none) serves here, 127.0.0.1 only
     "flm_bin":     "",                        # path to flm; empty = look on PATH
     "cmake_flags": {},                       # persisted build flags (from hardware detect)
     "git_remote":  "https://github.com/ggml-org/llama.cpp",
