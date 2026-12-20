@@ -56,5 +56,45 @@ class NpuPlanTests(unittest.TestCase):
         self.assertEqual(self._plan({}, {}), [])
 
 
+class CpuPlanTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.logdir = self._tmp.name
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _record(self, pid, port=8083):
+        with open(os.path.join(self.logdir, "cpu.json"), "w", encoding="utf-8") as f:
+            json.dump({"pid": pid, "port": port, "model_id": "cpu:m",
+                       "image": "llama-server"}, f)
+
+    def _plan(self, table, owner):
+        return procs.plan({"router_port": 8080, "panel_port": 8090, "cpu_port": 8083},
+                          self.logdir, table, lambda port: owner.get(port))
+
+    def test_llama_server_on_its_port_is_stopped(self):
+        self._record(700)
+        steps = self._plan({700: (1, "C:/ll/llama-server.exe")}, {8083: 700})
+        self.assertIn(("CPU engine (llama-server)", 700), steps)
+
+    def test_wrong_image_is_left_alone(self):
+        self._record(700)
+        steps = self._plan({700: (1, "C:/Windows/notepad.exe")}, {8083: 700})
+        self.assertEqual([s for s in steps if s[1] == 700], [])
+
+    def test_port_held_by_someone_else_is_left_alone(self):
+        self._record(700)
+        steps = self._plan({700: (1, "C:/ll/llama-server.exe"), 701: (1, "C:/x/o.exe")},
+                           {8083: 701})
+        self.assertEqual([s for s in steps if s[1] in (700, 701)], [])
+
+    def test_engine_record_reads_any_engine(self):
+        self._record(700)
+        self.assertEqual(procs.engine_record(self.logdir, "cpu", "llama-server"),
+                         (700, 8083, "llama-server"))
+        self.assertIsNone(procs.engine_record(self.logdir, "nothing", "x"))
+
+
 if __name__ == "__main__":
     unittest.main()

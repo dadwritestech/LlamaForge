@@ -195,17 +195,23 @@ def slot_records(logdir):
     return out
 
 
-def npu_record(logdir):
-    """(pid, port, image) from logs/npu.json; None when missing or garbage.
-    image is "flm", or "python" for the tools/fake_flm CPU stand-in."""
+def engine_record(logdir, name, default_image):
+    """(pid, port, image) from logs/<name>.json (an engine_proc record); None
+    when missing or garbage."""
     try:
-        with open(os.path.join(logdir, "npu.json"), encoding="utf-8") as f:
+        with open(os.path.join(logdir, f"{name}.json"), encoding="utf-8") as f:
             rec = json.load(f)
         pid, port = int(rec["pid"]), rec.get("port")
-        image = str(rec.get("image") or "flm")
+        image = str(rec.get("image") or default_image)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return pid, port, image
+
+
+def npu_record(logdir):
+    """(pid, port, image) from logs/npu.json; None when missing or garbage.
+    image is "flm", or "python" for the tools/fake_flm CPU stand-in."""
+    return engine_record(logdir, "npu", "flm")
 
 
 def plan(cfg, logdir, procs, port_owner):
@@ -228,6 +234,14 @@ def plan(cfg, logdir, procs, port_owner):
                 and ((port and port_owner(port) == pid)
                      or (panel and procs[pid][0] == panel))):
             steps.append(("NPU engine (FastFlowLM)", pid))
+    cpu = engine_record(logdir, "cpu", "llama-server")
+    if cpu:
+        pid, port, _image = cpu
+        # same two checks as the NPU step; the image must be a llama-server
+        if (pid != os.getpid() and pid in procs and is_llama(procs[pid][1])
+                and ((port and port_owner(port) == pid)
+                     or (panel and procs[pid][0] == panel))):
+            steps.append(("CPU engine (llama-server)", pid))
     router = owned(port_owner(cfg.get("router_port")), read_pid(logdir, "router"),
                    procs, is_llama)
     if router:
