@@ -9,7 +9,7 @@
 // typing. Nothing here may re-render a knob input the user might be editing.
 import * as starask from "./starask.js";
 import { $, $$, esc, setHTML, api, toast, meter, motionOK, askYes, askText } from "./core.js";
-import { PROCESS_ENGINES, isProcessEngine, engineCall } from "./engines.js";
+import { PROCESS_ENGINES, isProcessEngine, engineCall, canRunOnCpu } from "./engines.js";
 import { S, models as modelRows, config as cfgOf } from "./state.js";
 import { on, emit } from "./bus.js";
 import { activeTab } from "./ui.js";
@@ -184,6 +184,7 @@ function editorButtons(m) {
       ${slots.canLoadWorker(m)?`<button class="ghost" data-act="loadw" title="load beside the main model, on the GPUs it doesn't use; never unloads anything">Load as worker</button>`:""}
       ${isUp(m)?`<button data-act="chat">Chat</button>`:""}
       ${isUp(m)?`<button class="ghost" data-act="claude" title="open Claude Code on a folder, running on this model">Claude Code</button>`:""}
+      ${canRunOnCpu(m, S.STATE && S.STATE.backends, modelRows())?`<button class="ghost" data-act="cpuadd" title="add a copy that runs on the CPU only (no VRAM) beside your GPU models">Run on CPU</button>`:""}
       <button class="ghost" data-act="client">Client config</button>
       <button class="ghost" data-act="profile" title="save a one-click launch: model + preset + engine build">Save as profile</button>
       <button class="danger" data-act="unregister" title="remove from models.ini; does not delete the GGUF">Unregister</button>`;
@@ -269,7 +270,7 @@ function shownModels() {
     .filter(m => (!mquery || m.id.toLowerCase().includes(mquery)) && (!favOnly || favs.has(m.id)))
     .sort((a, b) => (favs.has(b.id)?1:0) - (favs.has(a.id)?1:0));
 }
-const BACKEND_LABEL = { vllm: "vLLM", npu: "NPU", ikllama: "ik_llama", llamacpp: "llama.cpp" };
+const BACKEND_LABEL = { vllm: "vLLM", npu: "NPU", cpu: "CPU", ikllama: "ik_llama", llamacpp: "llama.cpp" };
 
 // The engine tag only carries information when more than one engine is serving
 // models. On a llama.cpp-only install it was 15 identical LLAMA.CPP tags - pure
@@ -1274,6 +1275,11 @@ export function initModels() {
         msg.className = "msg work"; msg.textContent = "removing from models.ini...";
         const r = await api("/api/models/unregister", {model: id, backend: beOf(id)});
         if (r.ok) { toast("Unregistered — file kept on disk", "ok"); setOpenId(null); }
+      } else if (act === "cpuadd") {
+        msg.className = "msg work"; msg.textContent = "adding a CPU copy...";
+        const r = await api("/api/cpu/add", {model: id});
+        if (r.ok) { toast(`Added ${r.id}: load it from its row`, "ok"); setOpenId(r.id); }
+        else { msg.className = "msg err"; msg.textContent = r.error || "could not add the CPU copy"; }
       } else if (act === "vsave") {
         const pb = beOf(id), pe = PROCESS_ENGINES[pb];
         const settings = {}; $$("[data-k]", row).forEach(el => settings[el.dataset.k] = el.value.trim());

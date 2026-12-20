@@ -9,6 +9,7 @@ export const S = {
   SCHEMA: null,       // llama.cpp knob schema
   VLLM_SCHEMA: null,  // vLLM knob schema
   NPU_SCHEMA: null,   // NPU (FastFlowLM) knob schema
+  CPU_SCHEMA: null,   // CPU engine (llama-server, -dev none) knob schema
 };
 
 /** Model rows from the last poll, or [] before the first one. */
