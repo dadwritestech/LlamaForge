@@ -805,10 +805,18 @@ def _post_openai(oai_body, stream=False, base=None, send_key=True):
 
 def _router_openai(oai_body, stream=False, base=None):
     """The one place an OpenAI-shaped request picks its upstream: "npu:<tag>"
-    models go to the FastFlowLM server (loopback, no router key); everything
-    else to the router, or `base` (a process slot's). Callers — /v1/chat/
-    completions, the Anthropic shim, both stream paths — are unchanged."""
+    models go to the FastFlowLM server, "cpu:<id>" models to the CPU engine's
+    llama-server (both loopback, no router key); everything else to the router,
+    or `base` (a process slot's). Callers (/v1/chat/completions, the Anthropic
+    shim, both stream paths) are unchanged."""
     model = oai_body.get("model") if isinstance(oai_body, dict) else None
+    if cpu_ctl.is_cpu(model):
+        if not cpu_mgr().is_ready(model):
+            return 503, {"error": {"message": f"CPU model {model} is not loaded; load it first",
+                                   "type": "service_unavailable"}}
+        port = int(cfg().get("cpu_port") or cpu_ctl.DEFAULT_PORT)
+        status, out = _post_openai(oai_body, stream, f"http://127.0.0.1:{port}", send_key=False)
+        return _engine_reply(status, out, stream, model)
     if not npu_proxy.is_npu(model):
         return _post_openai(oai_body, stream, base)
     if not npu_mgr().is_ready(model):
@@ -816,6 +824,12 @@ def _router_openai(oai_body, stream=False, base=None):
                                "type": "service_unavailable"}}
     npu_base, fwd = npu_proxy.target(cfg(), oai_body)
     status, out = _post_openai(fwd, stream, npu_base, send_key=False)
+    return _engine_reply(status, out, stream, model)
+
+
+def _engine_reply(status, out, stream, model):
+    """A process engine's reply as the caller sees it: `model` set back to the
+    public id (JSON and SSE) and token counts recorded for stats."""
     if status >= 400:
         return status, out
     record = stats.TRACKER.record_usage
@@ -826,7 +840,7 @@ def _router_openai(oai_body, stream=False, base=None):
         try:
             record(model, *usage)
         except Exception:
-            pass
+            pass                       # stats must never break a response
     return status, npu_proxy.rewrite_json(out, model)
 
 

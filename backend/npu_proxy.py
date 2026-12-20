@@ -1,8 +1,9 @@
 """Pure helpers that let the panel's /v1 endpoints front a FastFlowLM server.
 
 Callers address a model as "npu:<tag>"; FLM only knows "<tag>". This module
-strips the prefix going in, restores it coming out (JSON and SSE), and lifts the
-`usage` block (incl. FLM's decoding_speed_tps) for stats. No I/O, no routes
+strips the prefix going in, restores it coming out (JSON and SSE), and lifts token
+counts for stats (FLM's `usage` incl. decoding_speed_tps, or
+llama-server's `timings` for the CPU engine). No I/O, no routes
 import, so it is unit-testable."""
 import json
 
@@ -28,18 +29,41 @@ def rewrite_json(obj, public_id):
     return obj
 
 
-def usage_of(obj):
-    """(prompt_tokens, completion_tokens, decode_secs) or None."""
-    u = obj.get("usage") if isinstance(obj, dict) else None
-    if not isinstance(u, dict):
+def _timings(obj):
+    """(prompt, completion, decode_secs) from llama-server's `timings`, or None."""
+    t = obj.get("timings")
+    if not isinstance(t, dict) or "predicted_n" not in t:
         return None
+    try:
+        p = int(t.get("prompt_n") or 0) + int(t.get("cache_n") or 0)
+        c = int(t["predicted_n"])
+        secs = float(t.get("predicted_ms") or 0) / 1000.0
+    except (TypeError, ValueError):
+        return None
+    return p, c, secs
+
+
+def usage_of(obj):
+    """(prompt_tokens, completion_tokens, decode_secs) or None.
+
+    FastFlowLM sends `usage` with decoding_speed_tps. llama-server (the CPU
+    engine) sends `usage` without a speed plus `timings` on a non-stream reply,
+    and only `timings` on its last stream chunk."""
+    if not isinstance(obj, dict):
+        return None
+    t = _timings(obj)
+    u = obj.get("usage")
+    if not isinstance(u, dict):
+        return t
     try:
         p = int(u.get("prompt_tokens") or 0)
         c = int(u["completion_tokens"])
         tps = float(u.get("decoding_speed_tps") or 0)
     except (KeyError, TypeError, ValueError):
-        return None
-    return p, c, (c / tps if tps > 0 else 0.0)
+        return t
+    if tps > 0:
+        return p, c, c / tps
+    return p, c, (t[2] if t else 0.0)
 
 
 class StreamRewriter:
