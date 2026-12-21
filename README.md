@@ -94,6 +94,9 @@ every server flag instead of a curated subset.
 - **Will it run?**: pick a repo and quant, get the fit and a rough speed estimate.
 - **Can I run it?** without installing: [a table of popular models vs graphics cards](https://dadwritestech.github.io/LlamaForge/can-i-run.html), worked out from the real GGUF headers with the same footprint math.
 - **Build / Update**: one-click official llama.cpp builds with rollback, or build from source with flags detected for your GPU. Also drives [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp) and, on Windows, [vLLM](https://github.com/vllm-project/vllm) in WSL2.
+- **CPU and NPU engines** (new, experimental): run a model beside your GPU ones, on hardware that would otherwise sit idle.
+  - **Run on CPU** on any llama.cpp model adds a `cpu:` copy that runs in its own `llama-server` on the CPU only, so it uses no VRAM. By default it gets a quarter of your threads, pinned to the upper half of your cores at low priority, and an 8k context; every knob can be changed. A small model can answer quick jobs while the GPUs hold the big one. A 3B model at Q4 ran at about 22 tokens/s on the desktop CPU it was built on. It shares RAM bandwidth with any MoE layers offloaded to the CPU.
+  - **AMD Ryzen AI NPU** (Windows and Linux): drives [FastFlowLM](https://github.com/ROCm/FastFlowLM) (`flm`) on XDNA2 NPUs. Setup shows the NPU, its driver and `flm`; models are added by tag through `POST /api/npu/add` for now. **Not yet tested on a real NPU:** it was built against a CPU stand-in that speaks the same API (`tools/fake_flm`). Reports from Ryzen AI owners are welcome.
 - **Stats**: per-model tokens, speed and run counts from the router's own metrics, plus live GPU memory and system RAM. **Share my rig** turns it into a postable card. Per-client stats aren't possible, because clients talk to the router directly.
 - **Context**: Markdown context docs composed into profiles, injected into requests or written into `CLAUDE.md` / `AGENTS.md`.
 - **Recipes**: share a profile as readable JSON; others import it in one paste and LlamaForge downloads the model if missing. There's a [community gallery](recipes/).
@@ -112,6 +115,8 @@ started with `--embeddings` or `--reranking`. Their Client Config shows the `/v1
 the Open WebUI **Documents** settings for RAG.
 
 - **Anthropic-compatible** `POST /v1/messages` on the panel, with streaming and tool use.
+- **CPU and NPU models** (`cpu:…`, `npu:…`) are served by the panel's own endpoints, `http://127.0.0.1:8090/v1/chat/completions`
+  and `/v1/messages`, not by the router on 8080. Their tokens and speed still show up in Stats.
 - **OpenAI speech-compatible** `POST /v1/audio/speech` on the panel (WAV or PCM), backed by `llama-tts`.
 - **Connect an agent** writes the config for **Claude Code**, **Codex** and **pi.dev** (any file it touches is backed up first).
 - Load/unload endpoints let an agent swap models on demand.
