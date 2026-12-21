@@ -1,6 +1,7 @@
 import conftest_paths  # noqa: F401
 import contextlib, http.client, io, json, os, sys, tempfile, threading, unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from osplat import ThreadingHTTPServer  # no reverse-DNS on bind (macOS CI)
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -146,6 +147,12 @@ class ServerTests(unittest.TestCase):
         out = (r.status, r.read())
         c.close()
         return out
+
+    def test_bind_skips_reverse_dns(self):
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("reverse DNS")):
+            srv = fake_flm.make_server("127.0.0.1", 0, "m:1b", "http://127.0.0.1:1",
+                                       lambda: True)
+        srv.server_close()
 
     def test_models_503_until_ready_then_200_with_tag(self):
         self.ready = False

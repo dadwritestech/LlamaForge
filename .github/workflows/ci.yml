@@ -27,8 +27,13 @@ jobs:
       # Backend is pure stdlib - nothing to install. Just prove it all compiles.
       - name: Byte-compile backend
         run: python -m compileall -q backend
+      # A hung test used to run into the job limit, and a cancelled job keeps no
+      # log. The watchdog dumps every thread's stack and fails the step first.
       - name: Run backend tests
-        run: python -m unittest discover -s tests -v
+        run: >-
+          python -c "import faulthandler, unittest;
+          faulthandler.dump_traceback_later(600, exit=True);
+          unittest.main(module=None, argv=['unittest', 'discover', '-s', 'tests', '-v'])"
 
   web:
     name: web syntax

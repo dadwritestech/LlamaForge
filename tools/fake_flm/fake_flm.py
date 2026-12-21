@@ -12,7 +12,7 @@ models.example.json) or the file named by $FAKE_FLM_MODELS. The llama-server
 binary is $FAKE_FLM_LLAMA, else `server_bin` from the repo's config.json.
 Pure stdlib."""
 import argparse, ctypes, json, os, signal, socket, subprocess, sys, threading, time
-import urllib.error, urllib.request
+import socketserver, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -204,7 +204,17 @@ def make_server(host, port, tag, upstream, ready_fn, quiet=True):
                     return self._json(502, {"error": {"message": "upstream sent bad JSON"}})
                 self._json(200, add_usage(obj, tag))
 
-    return ThreadingHTTPServer((host, port), Handler)
+    return _Server((host, port), Handler)
+
+
+class _Server(ThreadingHTTPServer):
+    """Stock server_bind() does socket.getfqdn(host), a reverse-DNS lookup that
+    stalls 30 s+ on macOS runners. Record the bound host instead (same fix as
+    backend/osplat.ThreadingHTTPServer; this tool doesn't import backend/)."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 # ---------- child lifetime ----------
