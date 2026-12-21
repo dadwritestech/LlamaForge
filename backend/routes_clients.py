@@ -31,7 +31,7 @@ def _resolve_model_row(mid, hint=""):
         raise R.ApiError(400, "backend must be a string")
     if hint in backends.LLAMA_FAMILY:
         hint = R.REGISTRY.active_engine()
-    elif hint and hint != "vllm":
+    elif hint and hint not in ("vllm", "npu", "cpu"):
         raise R.ApiError(400, f"unknown backend: {hint}")
 
     rows = [row for row in R.REGISTRY.state().get("models", [])

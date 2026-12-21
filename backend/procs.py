@@ -63,6 +63,12 @@ def is_python(image):
     return _image_name(image).startswith("python")
 
 
+def is_flm(image, expected="flm"):
+    """FastFlowLM image check. `expected` is "python" when flm_bin is the
+    tools/fake_flm stand-in (a .py run through the interpreter)."""
+    return _image_name(image).startswith(expected or "flm")
+
+
 # ---------- process table ----------
 
 def parse_ps(text):
@@ -189,6 +195,25 @@ def slot_records(logdir):
     return out
 
 
+def engine_record(logdir, name, default_image):
+    """(pid, port, image) from logs/<name>.json (an engine_proc record); None
+    when missing or garbage."""
+    try:
+        with open(os.path.join(logdir, f"{name}.json"), encoding="utf-8") as f:
+            rec = json.load(f)
+        pid, port = int(rec["pid"]), rec.get("port")
+        image = str(rec.get("image") or default_image)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return pid, port, image
+
+
+def npu_record(logdir):
+    """(pid, port, image) from logs/npu.json; None when missing or garbage.
+    image is "flm", or "python" for the tools/fake_flm CPU stand-in."""
+    return engine_record(logdir, "npu", "flm")
+
+
 def plan(cfg, logdir, procs, port_owner):
     """[(label, pid), ...] in the order to stop them. Pure: no side effects."""
     steps = []
@@ -200,6 +225,23 @@ def plan(cfg, logdir, procs, port_owner):
         # it holds its port, or (still starting, not bound yet) our panel is its parent
         if (port and port_owner(port) == pid) or (panel and procs[pid][0] == panel):
             steps.append(("model process", pid))
+    npu = npu_record(logdir)
+    if npu:
+        pid, port, image = npu
+        # the recorded pid must hold the NPU port (or still be our panel's child
+        # while starting) and look like flm - a recycled pid fails both checks
+        if (pid != os.getpid() and pid in procs and is_flm(procs[pid][1], image)
+                and ((port and port_owner(port) == pid)
+                     or (panel and procs[pid][0] == panel))):
+            steps.append(("NPU engine (FastFlowLM)", pid))
+    cpu = engine_record(logdir, "cpu", "llama-server")
+    if cpu:
+        pid, port, _image = cpu
+        # same two checks as the NPU step; the image must be a llama-server
+        if (pid != os.getpid() and pid in procs and is_llama(procs[pid][1])
+                and ((port and port_owner(port) == pid)
+                     or (panel and procs[pid][0] == panel))):
+            steps.append(("CPU engine (llama-server)", pid))
     router = owned(port_owner(cfg.get("router_port")), read_pid(logdir, "router"),
                    procs, is_llama)
     if router:

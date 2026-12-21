@@ -61,3 +61,4 @@ desktop/.cache/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/_brief/
+tools/fake_flm/models.json

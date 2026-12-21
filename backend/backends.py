@@ -32,7 +32,7 @@ Pure stdlib.
 """
 import os
 
-import osplat, vllm_ctl, vllm_registry, wsl
+import osplat, vllm_ctl, vllm_registry, wsl, npu_probe, npu_registry, npu_ctl, cpu_ctl, cpu_registry
 
 
 class Unsupported(Exception):
@@ -179,6 +179,159 @@ STATE_MAP = {"ready": "loaded", "loading": "loading", "starting": "loading",
              "failed": "offline", "stopped": "offline"}
 
 
+class NpuBackend:
+    """LLMs served on an AMD XDNA2 NPU by FastFlowLM (`flm serve`).
+
+    One model per server, no hot reload: a knob change on a live model bounces
+    the process, like vLLM. Row ids are "npu:<flm-tag>"; the prefix keeps them
+    from colliding with GGUF/vLLM ids and is what the /v1 proxy routes on."""
+    name = "npu"
+    PREFIX = "npu:"
+
+    def __init__(self, deps):
+        self._d = deps
+
+    def available(self):
+        if not (osplat.IS_WIN or osplat.IS_LINUX):
+            return False
+        return bool(npu_probe.find_flm(self._d.cfg().get("flm_bin", "")))
+
+    def _tag(self, mid):
+        return mid[len(self.PREFIX):] if mid.startswith(self.PREFIX) else mid
+
+    def list_models(self):
+        live = {i["model_id"]: i for i in self._d.npu_mgr().status()}
+        data = npu_registry.load()
+        rows = []
+        for tag in npu_registry.models():
+            mid = self.PREFIX + tag
+            inst = live.get(mid)
+            status = STATE_MAP.get(inst["state"], "offline") if inst else "offline"
+            entry = data.get(tag, {})
+            size = entry.get("size_bytes")
+            row = {"id": mid, "backend": self.name, "status": status,
+                   "failed": bool(inst and inst["state"] == "failed"),
+                   "modalities": ["text"], "in_ini": True,
+                   "settings": entry.get("settings", {}),
+                   "eff_ctx": npu_registry.effective_settings(tag).get("ctx-len", "?"),
+                   "file_gib": round(size / 1024**3, 2) if size else None}
+            if inst and status == "loaded":
+                row["endpoint"] = inst["endpoint"]
+            rows.append(row)
+        return rows
+
+    def schema(self):
+        return self._d.npu_schema()
+
+    def load(self, mid):
+        tag = self._tag(mid)
+        if tag not in npu_registry.models():
+            return False, f"unknown NPU model: {mid}"
+        flags = npu_ctl.settings_to_flags(npu_registry.effective_settings(tag))
+        return self._d.npu_mgr().start(self.PREFIX + tag, tag, flags)
+
+    def unload(self, mid):
+        self._d.npu_mgr().stop(self.PREFIX + self._tag(mid))
+        return True, ""
+
+    def save(self, mid, knobs):
+        tag, full = self._tag(mid), self.PREFIX + self._tag(mid)
+        mgr = self._d.npu_mgr()
+        running = any(i["model_id"] == full and i["state"] in ("ready", "loading", "starting")
+                      for i in mgr.status())
+        npu_registry.set_settings(tag, knobs)
+        if running:
+            mgr.stop(full)
+            mgr.start(full, tag, npu_ctl.settings_to_flags(npu_registry.effective_settings(tag)))
+        return {"restarted": running, "was_running": running}
+
+    def delete(self, mid):
+        tag = self._tag(mid)
+        self._d.npu_mgr().stop(self.PREFIX + tag)
+        npu_registry.remove(tag)       # the model files belong to FLM; removing them is M5
+        return True, ""
+
+
+class CpuBackend:
+    """A GGUF served by its own llama-server on the CPU only (`-dev none`).
+
+    No VRAM, pinned cores, low priority: a side model that runs beside the GPU
+    router. Rows are "cpu:<models.ini id>", added from an existing models.ini
+    row; one model at a time; a knob change on a live model restarts it."""
+    name = "cpu"
+    PREFIX = cpu_ctl.PREFIX
+
+    def __init__(self, deps):
+        self._d = deps
+
+    def available(self):
+        sbin = self._d.cfg().get("server_bin", "")
+        return bool(sbin) and os.path.isfile(sbin)
+
+    def _key(self, mid):
+        return mid[len(self.PREFIX):] if mid.startswith(self.PREFIX) else mid
+
+    def _flags(self, key):
+        return cpu_ctl.settings_to_flags(cpu_ctl.effective(cpu_registry.effective_settings(key)))
+
+    def list_models(self):
+        live = {i["model_id"]: i for i in self._d.cpu_mgr().status()}
+        data = cpu_registry.load()
+        rows = []
+        for key in cpu_registry.models():
+            mid = self.PREFIX + key
+            inst = live.get(mid)
+            status = STATE_MAP.get(inst["state"], "offline") if inst else "offline"
+            entry = data.get(key, {})
+            try:
+                size = os.path.getsize(entry.get("model") or "")
+            except OSError:
+                size = None
+            eff = cpu_ctl.effective(cpu_registry.effective_settings(key))
+            row = {"id": mid, "backend": self.name, "status": status,
+                   "failed": bool(inst and inst["state"] == "failed"),
+                   "modalities": ["text"], "in_ini": True,
+                   "settings": entry.get("settings", {}),
+                   "eff_ctx": eff.get("ctx-size", "?"),
+                   "file_gib": round(size / 1024**3, 2) if size else None}
+            if inst and status == "loaded":
+                row["endpoint"] = inst["endpoint"]
+            rows.append(row)
+        return rows
+
+    def schema(self):
+        return self._d.cpu_schema()
+
+    def load(self, mid):
+        key = self._key(mid)
+        path = cpu_registry.model_path(key)
+        if not path:
+            return False, f"unknown CPU model: {mid}"
+        return self._d.cpu_mgr().start(self.PREFIX + key, path, self._flags(key))
+
+    def unload(self, mid):
+        self._d.cpu_mgr().stop(self.PREFIX + self._key(mid))
+        return True, ""
+
+    def save(self, mid, knobs):
+        key = self._key(mid)
+        full = self.PREFIX + key
+        mgr = self._d.cpu_mgr()
+        running = any(i["model_id"] == full and i["state"] in ("ready", "loading", "starting")
+                      for i in mgr.status())
+        cpu_registry.set_settings(key, knobs)
+        if running:
+            mgr.stop(full)
+            mgr.start(full, cpu_registry.model_path(key), self._flags(key))
+        return {"restarted": running, "was_running": running}
+
+    def delete(self, mid):
+        key = self._key(mid)
+        self._d.cpu_mgr().stop(self.PREFIX + key)
+        cpu_registry.remove(key)       # the GGUF stays; it still belongs to models.ini
+        return True, ""
+
+
 class IkLlamaBackend(LlamaCppBackend):
     """GGUF models served by ik_llama (ikawrakow's llama.cpp fork).
 
@@ -206,7 +359,8 @@ class Registry:
 
     def __init__(self, deps):
         self._d = deps
-        self._backends = [LlamaCppBackend(deps), IkLlamaBackend(deps), VllmBackend(deps)]
+        self._backends = [LlamaCppBackend(deps), IkLlamaBackend(deps), VllmBackend(deps),
+                          NpuBackend(deps), CpuBackend(deps)]
 
     def active_engine(self):
         """Which llama-family engine owns the router right now.

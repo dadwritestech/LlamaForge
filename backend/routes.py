@@ -41,6 +41,7 @@ import wsl, vllm_ctl, vllm_registry, vllm_setup, vllm_job, vllm_hub, vllm_downlo
 import gguf, diag, backends, prebuilt, version, slots, slotctl, slotproc, builds, compat
 import idle, reclaim, tmpldoctor, samplers, reupload, mcp_server, ollama, piinstall, tts, logfiles, loadprog, gamemode, footprint, elastic, slotkeep
 import service, prices, payback
+import npu_probe, npu_registry, npu_ctl, npu_proxy, cpu_ctl
 import claudelaunch, rigcard, watchdog, phone, arena, proving, prtry, prbench, batchapi, batchrun, stt, xray
 import base64
 from builder import BuildManager
@@ -123,6 +124,46 @@ _ROUTER_LIFECYCLE_LOCK = threading.RLock()
 
 def cfg():          return config.load()
 def router_base():  return f"http://127.0.0.1:{cfg()['router_port']}"
+
+
+_NPU = None
+
+
+def npu_mgr():
+    """Lazily build the NPU (FastFlowLM) manager from current config."""
+    global _NPU
+    c = cfg()
+    flm = npu_probe.find_flm(c.get("flm_bin", ""))
+    if _NPU is None:
+        _NPU = npu_ctl.Manager(flm, c.get("npu_port", 8082), LOGDIR)
+        _NPU.reconcile()
+    else:
+        _NPU.flm_bin, _NPU.port = flm, c.get("npu_port", 8082)
+    return _NPU
+
+
+def npu_schema():
+    return npu_ctl.schema()
+
+
+_CPU = None
+
+
+def cpu_mgr():
+    """Lazily build the CPU engine manager (llama-server, -dev none) from config."""
+    global _CPU
+    c = cfg()
+    sbin, port = c.get("server_bin", ""), c.get("cpu_port", cpu_ctl.DEFAULT_PORT)
+    if _CPU is None:
+        _CPU = cpu_ctl.Manager(sbin, port, LOGDIR)
+        _CPU.reconcile()
+    else:
+        _CPU.binary, _CPU.port = sbin, port
+    return _CPU
+
+
+def cpu_schema():
+    return cpu_ctl.schema()
 
 
 def vllm_mgr():
@@ -651,6 +692,13 @@ from routes_vllm import (  # noqa: E402
     post_vllm_save, post_vllm_update, post_vllm_hub_search, post_vllm_hub_info,
     post_vllm_hub_download, post_vllm_hub_register, post_vllm_delete,
 )
+from routes_npu import (  # noqa: E402
+    get_npu_probe, get_npu_schema, post_npu_add,
+)
+from routes_cpu import (  # noqa: E402
+    get_cpu_schema, post_cpu_add,
+)
+import routes_cpu  # noqa: E402,F401 - tests patch routes.routes_cpu.cpu_registry
 from routes_clients import (  # noqa: E402
     _truthy, _retrieval_kind, _resolve_model_row, _llama_client_endpoint,
     post_client_config, _resolve_agent_request, post_agent_config, post_agent_apply,
@@ -722,14 +770,12 @@ from routes_batch import (  # noqa: E402
 
 
 # ---------- router calls and model lifecycle helpers ----------
-def _router_openai(oai_body, stream=False, base=None):
-    """POST the translated body to the router's OpenAI chat endpoint (or base,
-    a process slot's). Non-stream: returns (status, dict). Stream: returns
-    (status, response) where response is the open urllib object to iterate for
-    SSE lines."""
+def _post_openai(oai_body, stream=False, base=None, send_key=True):
+    """POST a body to an OpenAI chat endpoint (the router's, or `base`).
+    Non-stream: (status, dict). Stream: (status, open response to iterate)."""
     url = (base or router_base()) + "/v1/chat/completions"
     headers = {"Content-Type": "application/json"}
-    key = network_policy.effective_key(cfg())
+    key = network_policy.effective_key(cfg()) if send_key else ""
     if key:
         headers["Authorization"] = "Bearer " + key
     req = urllib.request.Request(url, data=json.dumps(oai_body).encode(),
@@ -755,6 +801,47 @@ def _router_openai(oai_body, stream=False, base=None):
             return e.code, {"error": str(e)}
     except Exception as e:
         return 599, {"error": str(e)}
+
+
+def _router_openai(oai_body, stream=False, base=None):
+    """The one place an OpenAI-shaped request picks its upstream: "npu:<tag>"
+    models go to the FastFlowLM server, "cpu:<id>" models to the CPU engine's
+    llama-server (both loopback, no router key); everything else to the router,
+    or `base` (a process slot's). Callers (/v1/chat/completions, the Anthropic
+    shim, both stream paths) are unchanged."""
+    model = oai_body.get("model") if isinstance(oai_body, dict) else None
+    if cpu_ctl.is_cpu(model):
+        if not cpu_mgr().is_ready(model):
+            return 503, {"error": {"message": f"CPU model {model} is not loaded; load it first",
+                                   "type": "service_unavailable"}}
+        port = int(cfg().get("cpu_port") or cpu_ctl.DEFAULT_PORT)
+        status, out = _post_openai(oai_body, stream, f"http://127.0.0.1:{port}", send_key=False)
+        return _engine_reply(status, out, stream, model)
+    if not npu_proxy.is_npu(model):
+        return _post_openai(oai_body, stream, base)
+    if not npu_mgr().is_ready(model):
+        return 503, {"error": {"message": f"NPU model {model} is not loaded; load it first",
+                               "type": "service_unavailable"}}
+    npu_base, fwd = npu_proxy.target(cfg(), oai_body)
+    status, out = _post_openai(fwd, stream, npu_base, send_key=False)
+    return _engine_reply(status, out, stream, model)
+
+
+def _engine_reply(status, out, stream, model):
+    """A process engine's reply as the caller sees it: `model` set back to the
+    public id (JSON and SSE) and token counts recorded for stats."""
+    if status >= 400:
+        return status, out
+    record = stats.TRACKER.record_usage
+    if stream:
+        return status, npu_proxy.StreamRewriter(out, model, record)
+    usage = npu_proxy.usage_of(out)
+    if usage:
+        try:
+            record(model, *usage)
+        except Exception:
+            pass                       # stats must never break a response
+    return status, npu_proxy.rewrite_json(out, model)
 
 
 def _apply_knobs_and_reload(mid, clean):
@@ -1014,6 +1101,9 @@ CONFIG_WRITABLE = {
     "auto_load_model":         _v_str,
     "wsl_distro":              _v_str,
     "vllm_port":               _v_port,
+    "npu_port":                _v_port,
+    "cpu_port":                _v_port,
+    "flm_bin":                 _v_str,
     "model_dirs":              _v_dirs,
     "anthropic_default_model": _v_str,
     "anthropic_shim_enabled":  _v_bool,
@@ -1217,6 +1307,9 @@ GET_ROUTES = {
     "/api/vllm/log":          get_vllm_log,
     "/api/vllm/setup":        get_vllm_setup,
     "/api/vllm/schema":       get_vllm_schema,
+    "/api/npu/probe":         get_npu_probe,
+    "/api/npu/schema":        get_npu_schema,
+    "/api/cpu/schema":         get_cpu_schema,
     "/api/vllm/version":      get_vllm_version,
     "/api/vllm/hub/progress": get_vllm_hub_progress,
     "/api/feed":              get_feed,
@@ -1265,6 +1358,8 @@ POST_ROUTES = {
     "/api/client/config":       post_client_config,
     # engine-agnostic (dispatch on the model's backend)
     "/api/models/load":         post_model_load,
+    "/api/npu/add":             post_npu_add,
+    "/api/cpu/add":             post_cpu_add,
     "/api/models/unload":       post_model_unload,
     "/api/models/save":         post_model_save,
     "/api/model/xray/apply":    post_model_xray_apply,
