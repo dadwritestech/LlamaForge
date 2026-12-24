@@ -26,6 +26,10 @@ jobs:
           case "$TAG" in desktop-v*) ;; *) echo "not a desktop tag: $TAG"; exit 1 ;; esac
           test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = "false" ||
             { echo "$TAG is still a draft; publish it first"; exit 1; }
+      # Publishing the draft by hand can drop these flags. GitHub's "Latest" must
+      # stay on an app release: that is what the one-line installers fetch (#57).
+      - name: Keep the desktop release off "Latest"
+        run: gh release edit "$TAG" --prerelease --latest=false
       - name: Copy latest.json to the feed
         run: |
           gh release download "$TAG" -p latest.json

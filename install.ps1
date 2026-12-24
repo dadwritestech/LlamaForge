@@ -43,6 +43,14 @@ function Install-LlamaForge {
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("lf-install-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 
+  # The newest app release. The repo also publishes desktop-v* releases, which
+  # are not what this script installs (issue #57).
+  function Select-AppTag($releases) {
+    $releases | Where-Object { $_.tag_name -match '^v\d+\.\d+\.\d+$' -and -not $_.draft -and -not $_.prerelease } |
+      Sort-Object { [version]$_.tag_name.Substring(1) } -Descending |
+      Select-Object -First 1 -ExpandProperty tag_name
+  }
+
   try {
     # ---- 1. Python -------------------------------------------------------
     function Test-Py($exe) {
@@ -101,14 +109,15 @@ function Install-LlamaForge {
           $q = [System.Net.HttpWebRequest]::Create("https://github.com/$repo/releases/latest")
           $q.Method = "HEAD"; $q.AllowAutoRedirect = $false; $q.UserAgent = "LlamaForge-installer"
           $r = $q.GetResponse()
-          if ($r.Headers["Location"] -match '/releases/tag/([^/?#]+)$') { $ref = $Matches[1] }
+          if ($r.Headers["Location"] -match '/releases/tag/(v\d+\.\d+\.\d+)$') { $ref = $Matches[1] }
           $r.Close()
         } catch { }
       }
       if (-not $ref) {
         try {
-          $ref = (Invoke-RestMethod -UseBasicParsing -Headers @{ "User-Agent" = "LlamaForge-installer" } `
-                    -Uri "https://api.github.com/repos/$repo/releases/latest").tag_name
+          $releases = Invoke-RestMethod -UseBasicParsing -Headers @{ "User-Agent" = "LlamaForge-installer" } `
+                        -Uri "https://api.github.com/repos/$repo/releases?per_page=100"
+          $ref = Select-AppTag $releases
         } catch { }
       }
       if (-not $ref) {

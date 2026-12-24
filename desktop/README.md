@@ -34,4 +34,4 @@ Default builds have no updater. To ship one:
 1. Generate a key pair once, on your own machine: `npx @tauri-apps/cli signer generate -w ~/.tauri/llamaforge-desktop.key`. Keep the private key out of the repo.
 2. In the GitHub repo settings, add the secret `TAURI_SIGNING_PRIVATE_KEY` (the private key's contents) and, if you set one, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; add the variable `TAURI_UPDATER_PUBKEY` (the `.pub` file's contents).
 3. Push a `desktop-vX.Y.Z` tag. The release workflow builds with `--features updater`, signs the bundles and attaches `latest.json` to the draft prerelease.
-4. Publish the draft, then run the **desktop promote** workflow with that tag. Installed apps see the update under the tray's **Check for updates**. Nothing installs without a click.
+4. Publish the draft with **Set as a pre-release** ticked (never **Set as the latest release**: the one-line installers fetch Latest), then run the **desktop promote** workflow with that tag. Installed apps see the update under the tray's **Check for updates**. Nothing installs without a click.

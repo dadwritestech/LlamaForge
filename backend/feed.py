@@ -147,4 +147,13 @@ def llama_releases(force=False, get_json=_get_json, pages=3):
 
 
 def app_latest(force=False, get_json=_get_json):
-    return _cached("app", lambda: get_json(f"{APP_API}/releases/latest"), force)
+    """The newest app release. The repo also publishes desktop-v* releases; if
+    one is marked Latest, look past it (issue #57)."""
+    def fetch():
+        latest = get_json(f"{APP_API}/releases/latest")
+        if _semver(latest.get("tag_name")):
+            return latest
+        apps = [r for r in get_json(f"{APP_API}/releases?per_page=100")
+                if _semver(r.get("tag_name")) and not r.get("draft") and not r.get("prerelease")]
+        return max(apps, key=lambda r: _semver(r["tag_name"]), default=latest)
+    return _cached("app", fetch, force)

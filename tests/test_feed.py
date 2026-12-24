@@ -88,6 +88,34 @@ class AppUpdate(unittest.TestCase):
         self.assertFalse(feed.app_update("master", {"tag_name": "v9.0.0"})["available"])
 
 
+class AppLatest(unittest.TestCase):
+    """The desktop app publishes desktop-v* releases in the same repo (issue #57)."""
+    def setUp(self):
+        feed._cache.clear()
+        self.addCleanup(feed._cache.clear)
+
+    def latest(self, tag, releases=()):
+        self.urls = []
+        def get_json(url):
+            self.urls.append(url)
+            return {"tag_name": tag} if url.endswith("/releases/latest") else list(releases)
+        return feed.app_latest(force=True, get_json=get_json)["tag_name"]
+
+    def test_an_app_release_needs_one_request(self):
+        self.assertEqual(self.latest("v0.21.0"), "v0.21.0")
+        self.assertEqual(len(self.urls), 1)
+
+    def test_a_desktop_release_marked_latest_is_skipped(self):
+        self.assertEqual(self.latest("desktop-v0.22.0", [
+            {"tag_name": "desktop-v0.22.0"},
+            {"tag_name": "v0.23.0", "prerelease": True},
+            {"tag_name": "v0.9.0"}, {"tag_name": "v0.21.0"}]), "v0.21.0")
+
+    def test_no_app_release_offers_nothing(self):
+        latest = self.latest("desktop-v0.22.0", [{"tag_name": "desktop-v0.22.0"}])
+        self.assertFalse(feed.app_update("v0.20.0", {"tag_name": latest})["available"])
+
+
 class TrendingSearch(unittest.TestCase):
     def setUp(self):
         import hub
