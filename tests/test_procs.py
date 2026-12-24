@@ -270,6 +270,7 @@ class ScriptsTest(unittest.TestCase):
         for name in ("install.ps1", "install.sh"):
             text = self.read(name)
             self.assertIn("/releases/latest", text, name)
+            self.assertIn("/releases?per_page=", text, name)
             self.assertNotIn('"master"', text, name)
             self.assertIn("LLAMAFORGE_REF", text, name)
 

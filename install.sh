@@ -35,15 +35,16 @@ fetch() {  # fetch URL FILE
   else die "need curl or wget"; fi
 }
 
-latest_tag() {  # the tag github.com/<repo>/releases/latest redirects to
+latest_tag() {  # the tag github.com/<repo>/releases/latest redirects to, if
+                # it is an app release (the repo has desktop-v* ones too, #57)
   if command -v curl >/dev/null 2>&1; then
-    url="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null)"
+    url="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null)" || true
   else
     url="$(wget -S --spider "https://github.com/$REPO/releases/latest" 2>&1 |
            sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' | tail -n 1)"
   fi
   url="$(printf '%s' "$url" | tr -d '\r')"
-  case "$url" in */releases/tag/?*) printf '%s\n' "${url##*/}" ;; esac
+  case "$url" in */releases/tag/v[0-9]*) printf '%s\n' "${url##*/}" ;; esac
 }
 
 printf '\n  \033[33mLlamaForge installer\033[0m\n'
@@ -84,10 +85,14 @@ else
   # from a branch records no version and is never offered an update again.
   [ -n "$REF" ] || REF="$(latest_tag)"
   if [ -z "$REF" ]; then
-    fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" 2>/dev/null || true
-    REF="$("$PY" -c 'import json,sys
-try: print(json.load(open(sys.argv[1]))["tag_name"])
-except Exception: pass' "$TMP/latest.json" 2>/dev/null)"
+    fetch "https://api.github.com/repos/$REPO/releases?per_page=100" "$TMP/releases.json" 2>/dev/null || true
+    REF="$("$PY" -c 'import json,re,sys
+try:
+    tags = [r["tag_name"] for r in json.load(open(sys.argv[1], encoding="utf-8"))
+            if not r.get("draft") and not r.get("prerelease")]
+    tags = [t for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+    print(max(tags, key=lambda t: [int(n) for n in t[1:].split(".")]))
+except Exception: pass' "$TMP/releases.json" 2>/dev/null | tr -d '\r')"
   fi
   [ -n "$REF" ] || die "could not find the latest LlamaForge release (GitHub unreachable or rate-limited). Retry in a few minutes, or pin one: LLAMAFORGE_REF=v0.16.4"
   case "$REF" in v[0-9]*) KIND=tags ;; *) KIND=heads ;; esac
