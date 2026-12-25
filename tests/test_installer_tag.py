@@ -30,7 +30,8 @@ esac
 """
 
 
-@unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+# Git for Windows' sh.exe puts its own curl ahead of the fake one.
+@unittest.skipIf(os.name == "nt", "install.sh is for Linux and macOS")
 class InstallSh(unittest.TestCase):
     def archive_url(self, latest):
         d = tempfile.mkdtemp()
